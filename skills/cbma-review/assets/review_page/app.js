@@ -358,7 +358,7 @@ function viewOverview(main) {
   if (ov.pilot) {
     add(page, h('div', { class: 'objective-lead' },
       h('div', { class: 'pilot-callout' },
-        `Pilot run (${fmt(ov.judged.abstract)} of ${fmt(ov.records)} abstracts judged). Inspect individual decisions below to record study-level feedback and refine protocol criteria before running the full review.`)));
+        `Pilot run (${fmt(ov.judged.abstract)} of ${fmt(ov.records)} abstracts judged). Audit its decisions to refine the criteria before the full review.`)));
   }
 
   // 1. Interactive PRISMA study selection funnel
@@ -1160,8 +1160,8 @@ async function paneScreening(pane, stage, it) {
     // analyses was selected. Say so here, where it otherwise looks like it should have passed.
     it.no_analysis ? h('div', { class: 'no-analysis' },
       h('strong', {}, 'Excluded at analysis selection: no qualifying analysis. '),
-      'The study meets the study criteria, but none of its analyses was selected for any meta-analysis, so it contributes nothing to the maps. ',
-      'Your verdict here is on the study criteria. ',
+      'The study meets the study criteria, but none of its analyses was selected for any meta-analysis. ',
+      'Your verdict here is on the study criteria only. ',
       h('button', { type: 'button', class: 'link-btn', onclick: () => { Object.assign(stageUi('selection'), { cur: it.pmid, cell: null, criterion: '', unreviewed: false, only: null, caps: Object.assign({}, EVERY) }); go('selection'); } },
         'Audit its analyses ›')) : null,
     it.flags.map((f) => h('p', { class: 'flag' }, '⚠ ' + f)));

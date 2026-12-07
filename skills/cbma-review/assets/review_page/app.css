@@ -379,7 +379,6 @@ nav .nav-count {
   border-left: 2px solid var(--accent);
   padding: 6px 14px;
   background: var(--accent-soft);
-  max-width: 72ch;
 }
 
 .card {
