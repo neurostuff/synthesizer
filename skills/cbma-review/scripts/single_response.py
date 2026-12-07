@@ -2,6 +2,9 @@
 
 CLI adapters supply the same inputs/schema, then Python writes the existing ledger
 output format. No direct API credentials or additional Python dependencies required.
+The openai-compatible adapter calls a model server's /v1/chat/completions directly
+(Ollama, LM Studio, llama.cpp, vLLM, SGLang, or a hosted open-weights provider) with
+the standard library only.
 """
 from __future__ import annotations
 
@@ -16,6 +19,10 @@ import subprocess
 import time
 import signal
 import collections
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 
 VERSION = 'single-response-v3'
@@ -1078,3 +1085,294 @@ def gemini(prepared, command, model, effort, timeout, directory=None):
         usage, reported, model_usage = gemini_usage(logged)
         finish_attempt(directory, status=status, error=error, recovery=recovery,
                        usage=usage, usage_reported=reported, model_usage=model_usage)
+
+
+# ---------------------------------------------------------------------------------------------
+# openai-compatible: a model server's chat-completions endpoint, called directly. For open-weights
+# models served locally (Ollama, LM Studio, llama.cpp, vLLM, SGLang) or by a hosted provider.
+
+DEFAULT_ENDPOINT = 'http://127.0.0.1:11434/v1'      # Ollama's OpenAI-compatible API
+# Context windows, in tokens. On ~33,000 benchmark judge calls, prompts reached 26-39k tokens at
+# the 99th percentile of each stage (73k at most, a pair of full texts) and replies with
+# reasoning ~15k at the 95th. Below the minimum, batches routinely do not fit.
+MIN_CONTEXT = 32768
+RECOMMENDED_CONTEXT = 65536
+# Judge efforts as OpenAI-style reasoning_effort values.
+_REASONING_EFFORT = {'low': 'low', 'medium': 'medium', 'high': 'high', 'xhigh': 'high', 'max': 'high'}
+_EFFORT_REFUSED = re.compile(r'reasoning|think', re.I)
+
+
+class EndpointError(ValueError):
+    """The server refused the call or could not be reached. Messages that mean the whole run
+    must stop (unreachable, context window too small, HTTP 503) use the words
+    stage_bookkeeping.provider_blocked() recognizes, so attempts are refunded, not spent."""
+
+    def __init__(self, message, status=None, body=''):
+        super().__init__(message)
+        self.status, self.body = status, body
+
+
+def _url(endpoint, path):
+    return endpoint.rstrip('/') + '/' + path.lstrip('/')
+
+
+def server_root(endpoint):
+    """http://host:11434/v1 -> http://host:11434, where Ollama's own API lives beside /v1."""
+    parts = urllib.parse.urlsplit(endpoint)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, re.sub(r'/v1/?$', '', parts.path), '', ''))
+
+
+def is_loopback(endpoint):
+    host = (urllib.parse.urlsplit(endpoint).hostname or '').lower()
+    return host in ('localhost', '127.0.0.1', '::1') or host.endswith('.localhost')
+
+
+def http_json(url, body=None, api_key=None, timeout=60):
+    """GET (no body) or POST JSON; the key, when given, goes only in the Authorization header
+    and never into an error message. A timeout is raised as TimeoutError."""
+    data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
+    headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+    if api_key:
+        headers['Authorization'] = 'Bearer ' + api_key
+    request = urllib.request.Request(url, data=data, headers=headers, method='GET' if body is None else 'POST')
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode('utf-8', errors='replace')
+    except urllib.error.HTTPError as exc:
+        text = exc.read().decode('utf-8', errors='replace')
+        raise EndpointError(f'HTTP {exc.code} from {url}: {text[:500]}', exc.code, text) from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise TimeoutError(str(exc.reason)) from None
+        raise EndpointError(f'endpoint unreachable: {url} ({exc.reason}); is the model server running?') from None
+    except TimeoutError:
+        raise
+    except OSError as exc:
+        raise EndpointError(f'endpoint unreachable: {url} ({type(exc).__name__}: {exc})') from None
+    try:
+        return json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        raise EndpointError(f'{url} did not return JSON: {raw[:300]}') from None
+
+
+def endpoint_identity(endpoint, model, api_key=None, timeout=10):
+    """What the server says it serves under this model name. A name alone does not identify
+    weights: `ollama pull` can move a tag to new weights, and hosted providers may quantize.
+    From Ollama: the digest, quantization, size, and the context window in use (a loaded model's,
+    else its num_ctx parameter). From other servers: their /models entry (vLLM adds the weights'
+    path and max_model_len). What the server does not say is left out, never guessed."""
+    info = {'endpoint': endpoint, 'model': model}
+    try:
+        listing = http_json(_url(endpoint, 'models'), api_key=api_key, timeout=timeout)
+        models = listing.get('data') if isinstance(listing, dict) else None
+        if isinstance(models, list):
+            entry = next((m for m in models if isinstance(m, dict) and m.get('id') == model), None)
+            info['listed'] = entry is not None
+            for key in ('owned_by', 'root', 'max_model_len', 'context_length'):
+                if entry and entry.get(key) is not None:
+                    info[key] = entry[key]
+    except (EndpointError, TimeoutError) as exc:
+        info['models_error'] = str(exc)[:300]
+    root = server_root(endpoint)
+    names = {model} if ':' in model else {model, model + ':latest'}
+    try:
+        tags = http_json(root + '/api/tags', timeout=timeout)
+    except (EndpointError, TimeoutError):
+        tags = None
+    if isinstance(tags, dict) and isinstance(tags.get('models'), list):
+        info['server'] = 'ollama'
+        tag = next((m for m in tags['models'] if isinstance(m, dict)
+                    and (m.get('name') in names or m.get('model') in names)), None)
+        if tag:
+            info['digest'] = tag.get('digest')
+            details = tag.get('details') or {}
+            for key in ('family', 'parameter_size', 'quantization_level'):
+                if details.get(key):
+                    info[key] = details[key]
+        try:
+            loaded = http_json(root + '/api/ps', timeout=timeout).get('models') or []
+            run = next((m for m in loaded if isinstance(m, dict)
+                        and (m.get('name') in names or m.get('model') in names)), None)
+            if run and type(run.get('context_length')) is int:
+                info['context_length'], info['context_source'] = run['context_length'], 'loaded model'
+        except (EndpointError, TimeoutError, AttributeError):
+            pass
+        try:
+            show = http_json(root + '/api/show', {'model': model}, timeout=timeout)
+            trained = next((v for k, v in (show.get('model_info') or {}).items()
+                            if k.endswith('.context_length') and type(v) is int), None)
+            if trained:
+                info['trained_context_length'] = trained
+            num_ctx = re.search(r'^\s*num_ctx\s+(\d+)', show.get('parameters') or '', re.M)
+            if num_ctx and 'context_length' not in info:
+                info['context_length'], info['context_source'] = int(num_ctx.group(1)), 'num_ctx parameter'
+        except (EndpointError, TimeoutError, AttributeError):
+            pass
+    if 'context_length' in info and 'context_source' not in info:
+        info['context_source'] = 'models listing'
+    if type(info.get('max_model_len')) is int and 'context_length' not in info:
+        info['context_length'], info['context_source'] = info['max_model_len'], 'max_model_len'
+    return info
+
+
+def identity_tag(identity):
+    """The short weights identifier recorded in the agent string: Ollama's digest, when known."""
+    digest = (identity or {}).get('digest')
+    return re.sub(r'^sha256:', '', digest)[:12] if isinstance(digest, str) and digest else None
+
+
+def chat_request(model, system, prompt, schema, effort):
+    """The request: the strict response schema as response_format, so servers that constrain
+    decoding can only emit schema-shaped JSON; temperature 0; no tools offered."""
+    body = {'model': model, 'stream': False, 'temperature': 0,
+            'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}],
+            'response_format': {'type': 'json_schema',
+                                'json_schema': {'name': 'judgment', 'strict': True, 'schema': schema}}}
+    if _REASONING_EFFORT.get(effort):
+        body['reasoning_effort'] = _REASONING_EFFORT[effort]
+    return body
+
+
+def chat(endpoint, body, api_key=None, timeout=None):
+    """POST once. A model without adjustable reasoning may refuse reasoning_effort: then retry
+    once without it. Returns (reply, whether the effort was sent and accepted)."""
+    url = _url(endpoint, 'chat/completions')
+    try:
+        return http_json(url, body, api_key, timeout), 'reasoning_effort' in body
+    except EndpointError as exc:
+        if exc.status == 400 and 'reasoning_effort' in body and _EFFORT_REFUSED.search(exc.body or ''):
+            body = {k: v for k, v in body.items() if k != 'reasoning_effort'}
+            return http_json(url, body, api_key, timeout), False
+        raise
+
+
+def chat_reply(reply):
+    """The text of a chat-completions reply, refusing what a judge must not return."""
+    if not isinstance(reply, dict):
+        raise ValueError('reply is not an object')
+    if reply.get('error'):
+        raise EndpointError('server error: ' + json.dumps(reply['error'])[:500])
+    choices = reply.get('choices')
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError('reply has no choices')
+    choice = choices[0]
+    message = choice.get('message') or {}
+    if message.get('tool_calls') or message.get('function_call'):
+        raise ValueError('judge used a tool; output not saved')
+    if choice.get('finish_reason') == 'length':
+        raise ValueError('reply cut off at the output limit (finish_reason=length): the context window '
+                         'is too small for this batch; a larger context or a smaller --size fits it')
+    content = message.get('content')
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError('reply has no text content')
+    return content
+
+
+def chat_usage(reply):
+    """Reported token counts, in the names the other adapters use."""
+    usage = reply.get('usage') if isinstance(reply, dict) else None
+    if not isinstance(usage, dict):
+        return None, False
+    out = {}
+    for src, dst in (('prompt_tokens', 'input_tokens'), ('completion_tokens', 'output_tokens'),
+                     ('total_tokens', 'total_tokens')):
+        if type(usage.get(src)) is int:
+            out[dst] = usage[src]
+    reasoning = (usage.get('completion_tokens_details') or {}).get('reasoning_tokens')
+    if type(reasoning) is int:
+        out['reasoning_tokens'] = reasoning
+    cached = (usage.get('prompt_tokens_details') or {}).get('cached_tokens')
+    if type(cached) is int:
+        out['cached_input_tokens'] = cached
+    return (out or None), bool(out)
+
+
+def check_not_truncated(prompt_chars, usage, context_length=None):
+    """Ollama does not refuse a prompt longer than its context window: it drops the start and
+    answers anyway, so a judge would decide on part of a batch. Refuse a reply whose reported
+    prompt is far shorter than the prompt sent (English runs ~4 characters per token; numbers
+    and other scripts run more tokens per character, never fewer), or fills the window."""
+    tokens = (usage or {}).get('input_tokens')
+    if not tokens:
+        return
+    expected = prompt_chars / 4
+    full = type(context_length) is int and expected > context_length and tokens >= context_length - 64
+    if tokens < 0.5 * expected or full:
+        raise EndpointError(
+            f'context window too small: the server read {tokens} prompt tokens of an estimated '
+            f'{int(expected)} and dropped the rest. Raise the model\'s context length to at least '
+            f'{MIN_CONTEXT} (Ollama: OLLAMA_CONTEXT_LENGTH or num_ctx; vLLM: --max-model-len)')
+
+
+def openai_compatible(prepared, endpoint, model, effort, timeout, api_key=None, identity=None, directory=None):
+    """One tool-free chat-completions call. The request's parameters (not the prompt, whose hash
+    is in input_manifest.json), the server's identity, and its raw reply are kept with the attempt."""
+    directory = attempt(prepared, 'openai-compatible', model, effort, directory)
+    body = chat_request(model, prepared['system'], prepared['prompt'], prepared['schema'], effort)
+    atomic_json(directory / 'request.json', json.dumps(
+        {'endpoint': endpoint, **{k: v for k, v in body.items() if k != 'messages'}}))
+    if identity:
+        atomic_json(directory / 'server.json', json.dumps(identity))
+    status, error, reply, recovery, effort_applied = 'failed', None, {}, None, None
+    try:
+        if not prepared['ready']:
+            raise ValueError('no readable items; see input_manifest.json')
+        try:
+            reply, effort_applied = chat(endpoint, body, api_key, timeout)
+        except TimeoutError:
+            raise subprocess.TimeoutExpired('POST ' + _url(endpoint, 'chat/completions'), timeout) from None
+        atomic_json(directory / 'http_response.json', json.dumps(reply, ensure_ascii=False))
+        check_not_truncated(len(prepared['system']) + len(prepared['prompt']), chat_usage(reply)[0],
+                            (identity or {}).get('context_length'))
+        response = parse_reply(chat_reply(reply))
+        if isinstance(response, dict):
+            response.setdefault('unresolved', [])
+        atomic_json(directory / 'response.json', json.dumps(response, ensure_ascii=False))
+        recovery = save(prepared, response)
+        atomic_json(directory / 'recovery.json', json.dumps(recovery))
+        if not recovery['items_saved']:
+            if recovery.get('context_requests'):
+                status = 'context_requested'
+                return recovery
+            raise ValueError('no completed judgments; leave pending')
+        status = 'partial' if recovery['pending_pmids'] or recovery['unreadable'] else 'completed'
+        return recovery
+    except BaseException as exc:
+        error = f'{type(exc).__name__}: {exc}'
+        if isinstance(exc, subprocess.TimeoutExpired):
+            status = 'timeout'
+            _refund_context_expansions(prepared)
+        else:
+            import stage_bookkeeping as _bk
+            if _bk.provider_blocked(error):
+                _refund_context_expansions(prepared)
+        raise
+    finally:
+        usage, reported = chat_usage(reply)
+        finish_attempt(directory, status=status, error=error, recovery=recovery,
+                       usage=usage if reported else None, usage_reported=reported,
+                       effort_applied=effort_applied,
+                       served_model=reply.get('model') if isinstance(reply, dict) else None,
+                       system_fingerprint=reply.get('system_fingerprint') if isinstance(reply, dict) else None)
+
+
+PROBE_SCHEMA = obj({'marker': {'type': 'string', 'enum': ['k7q']}, 'answer': STRING})
+
+
+def probe(endpoint, model, effort='low', api_key=None, timeout=300):
+    """One small call showing whether the server enforces a JSON schema. The question invites a
+    prose answer, and the marker the schema demands appears only in the schema, so a model can
+    produce it only when the server constrains its output to that schema."""
+    started = time.monotonic()
+    body = chat_request(model, 'Answer briefly.', 'What is the capital of France?', PROBE_SCHEMA, effort)
+    reply, effort_applied = chat(endpoint, body, api_key, timeout)
+    text = chat_reply(reply)
+    try:
+        validate_shape(parse_reply(text), PROBE_SCHEMA)
+        enforced = True
+    except ValueError:
+        enforced = False
+    return {'schema_enforced': enforced, 'effort_applied': effort_applied,
+            'seconds': round(time.monotonic() - started, 1),
+            'output_tokens': (chat_usage(reply)[0] or {}).get('output_tokens'),
+            'served_model': reply.get('model'), 'reply': None if enforced else text[:200]}

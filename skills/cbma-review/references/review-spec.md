@@ -9,8 +9,11 @@ objective: >                    # REQUIRED. What the meta-analysis is for; shown
   that report whole-brain activation coordinates for patients versus controls.
 
 judges:                         # optional, recommended: locked in protocol and enforced by run_stage.py
-  harness: claude               # claude | codex | gemini
+  harness: claude               # claude | codex | gemini | openai-compatible
   model: claude-sonnet-5-5      # judge model id for every stage
+  # With harness openai-compatible (an open-weights model on a model server), also:
+  # endpoint: http://127.0.0.1:11434/v1   # default: Ollama on this machine
+  # api_key_env: OPENROUTER_API_KEY       # only if the server needs a key: the variable's name, never the key
 
 search:
   query: '(schizophrenia[tiab]) AND ("working memory"[tiab]) AND (fMRI[tiab] OR "functional magnetic resonance"[tiab])'

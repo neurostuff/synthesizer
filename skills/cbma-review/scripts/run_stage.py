@@ -1,12 +1,15 @@
 """Run one judged stage mechanically: batches, one headless judge per batch, ingest, retries.
 
     python run_stage.py REVIEW --stage fulltext --model claude-sonnet-5-5 \\
-        [--harness claude|codex|gemini] [--size 2] [--limit N] [--parallel 8] [--time-budget 540]
+        [--harness claude|codex|gemini|openai-compatible] [--size 2] [--limit N] [--parallel 8]
+        [--time-budget 540]
 
 Each batch is judged by a fresh tool-free session of the harness's CLI: `claude -p`,
-`codex exec` with `--harness codex`, or `gemini -p` with `--harness gemini`. Python supplies
-the scientific skills and complete stage inputs; the model returns one JSON response, which
-Python saves in the ledger's output format for unchanged validation.
+`codex exec` with `--harness codex`, or `gemini -p` with `--harness gemini`. With
+`--harness openai-compatible`, each batch is one call to a model server's chat-completions
+endpoint (review.yaml `judges.endpoint`, default Ollama on this machine), for open-weights
+models. Python supplies the scientific skills and complete stage inputs; the model returns
+one JSON response, which Python saves in the ledger's output format for unchanged validation.
 
 Each judge's reasoning effort is the `effort:` line of its agent definition, read from the
 workspace's `.claude/agents/` (beside the review folder) when it has one, and otherwise
@@ -70,7 +73,8 @@ SIZE = {"abstract": 25, "fulltext": 2, "extraction": 1, "selection": 1}
 # (scaled down for small test budgets). Prevents doomed launches that waste tokens and attempts.
 MIN_LAUNCH_MARGIN = {"abstract": 25, "fulltext": 45, "extraction": 45, "selection": 45}
 # The CLI each harness runs, and the name its decisions are recorded under.
-HARNESS = {"claude": "claude-code", "codex": "codex-cli", "gemini": "gemini-cli"}
+HARNESS = {"claude": "claude-code", "codex": "codex-cli", "gemini": "gemini-cli",
+           "openai-compatible": "openai-compatible"}
 
 
 def judge_thinking_budget(agents_dir: Path, model: str, stage: str) -> Optional[int]:
@@ -103,6 +107,9 @@ def judge_one(batch: Path, stage: str, args, skills: Path, timeout=None) -> dict
         elif args.harness == "codex":
             recovery = single_response.codex(prepared, shlex.split(args.cli), args.model, effort, timeout,
                 directory=directory)
+        elif args.harness == "openai-compatible":
+            recovery = single_response.openai_compatible(prepared, args.endpoint, args.model, effort, timeout,
+                args.api_key, args.identity, directory=directory)
         else:
             recovery = single_response.gemini(prepared, shlex.split(args.cli), args.model, effort, timeout,
                 directory=directory)
@@ -222,19 +229,22 @@ def main(argv=None) -> int:
                          "pilot re-run after an amendment judges the same studies again. Studies the user "
                          "named (search/known_check.json) come first, up to half the sample")
     ap.add_argument("--seed", type=int, default=0, help="the --random sample's seed (default 0)")
-    ap.add_argument("--parallel", type=int, default=8)
+    ap.add_argument("--parallel", type=int,
+                    help="judges at once (default 8; 1 for a model server on this machine, which mostly "
+                         "serves one request at a time: queued requests would time out)")
     ap.add_argument("--rounds", type=int, default=3, help="dispatch rounds per call: the first, plus retries")
     ap.add_argument("--max-attempts", type=int, default=3, help="persistent attempts per unchanged item")
     ap.add_argument("--time-budget", type=int, default=540, help="seconds before this call returns")
     ap.add_argument("--judge-timeout", type=int, default=900)
     ap.add_argument("--harness", choices=list(HARNESS), default=None,
-                    help="which CLI judges the batches (default: review.yaml judges.harness, else claude)")
+                    help="who judges the batches: an agent CLI, or openai-compatible for a model server "
+                         "(default: review.yaml judges.harness, else claude)")
     ap.add_argument("--cli", help="the harness's CLI command (default: claude, codex, or gemini; a wrapper that "
                                   "forwards its arguments works, and tests pass a fake)")
     args = ap.parse_args(argv)
     if os.environ.get("CBMA_BATCH_JUDGE") == "1":
         ap.error("a batch judge cannot start a stage runner")
-    if any(n <= 0 for n in (args.size or SIZE[args.stage], args.parallel, args.rounds,
+    if any(n <= 0 for n in (args.size or SIZE[args.stage], args.parallel or 8, args.rounds,
                             args.max_attempts, args.time_budget, args.judge_timeout)) or (
                             args.limit is not None and args.limit <= 0):
         ap.error("numeric controls must be positive")
@@ -259,9 +269,26 @@ def main(argv=None) -> int:
     args.model = args.model or reg_model or DEFAULT_JUDGE.get(args.harness)
     if not args.model:
         ap.error(f"--model is required with --harness {args.harness} (or set judges.model in review.yaml)")
-    if not args.cli:
+    args.endpoint = args.api_key = None
+    args.identity = {}
+    if args.harness == "openai-compatible":
+        args.endpoint, key_env, args.api_key = ledger.judge_endpoint({"judges": {**spec_judges, "harness": args.harness}})
+        if key_env and not args.api_key:
+            print(json.dumps({"ledger_error": f"judges.api_key_env names {key_env}, which is not set; export it "
+                                              "in the shell that runs this script"}))
+            return 1
+        # What the server serves under this name, recorded with every attempt; a failure here leaves
+        # it empty, and the judges' own calls then report why the server cannot be used.
+        try:
+            args.identity = single_response.endpoint_identity(args.endpoint, args.model, args.api_key)
+        except Exception:  # noqa: BLE001 - identity is evidence, never a reason to stop
+            args.identity = {"endpoint": args.endpoint, "model": args.model}
+        if args.parallel is None and single_response.is_loopback(args.endpoint):
+            args.parallel = 1
+    elif not args.cli:
         resolved = ledger.find_cli(args.harness)
         args.cli = shlex.quote(resolved) if resolved else args.harness
+    args.parallel = args.parallel or 8
     # The workspace's own settings (walking up from the review folder), wherever the runner is started from.
     args.agents_dir = ledger.find_workspace(review) / ".claude" / "agents"
     args.max_thinking_tokens = None
@@ -274,7 +301,9 @@ def main(argv=None) -> int:
     skills = Path(ledger.SKILLS_ROOT)
     judge = JUDGE[args.stage]
     effort = ledger.judge_effort(review, args.stage)
-    agent = f"{HARNESS[args.harness]}/{args.model}/effort-{effort}"
+    # An Ollama digest names the weights: a tag moved to new weights mid-review shows in the agent string.
+    tag = single_response.identity_tag(args.identity)
+    agent = f"{HARNESS[args.harness]}/{args.model}{'@' + tag if tag else ''}/effort-{effort}"
     if args.max_thinking_tokens is not None:
         agent += f"/thinking-budget-{args.max_thinking_tokens}"
     agent += "/" + single_response.VERSION
@@ -284,6 +313,8 @@ def main(argv=None) -> int:
                "batches_dispatched": 0, "accepted": 0, "rejected": 0, "judge_failures": [], "errors": []}
     if args.max_thinking_tokens is not None:
         summary["configured_max_thinking_tokens"] = args.max_thinking_tokens
+    if args.identity:
+        summary["server"] = args.identity
     lock = None
     try:
         rv = ledger.Review(review)
