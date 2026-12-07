@@ -175,9 +175,12 @@ def verdict_row(rec: Optional[dict], stage: str, pmid: str, verdict: str, criter
     # A screening disagreement names what the judge got wrong, so the findings can group it.
     if verdict == "disagree" and stage != "selection" and not (criteria or note):
         raise ledger.LedgerError("a disagreement needs --criterion or --note: what the judge got wrong")
+    # A combined-mode study excluded only for having no analysis selected was screened in by the
+    # judge: the user's verdict on its screening is about that decision.
+    judged = (("include" if rec["include"] else "exclude") if stage == "selection"
+              else rec.get("judged_decision", "include") if rec.get("no_eligible_analysis") else rec["decision"])
     return {"stage": stage, "pmid": pmid, "analysis_id": analysis, "target": target, "verdict": verdict,
-            "criteria": criteria, "note": note,
-            "judged": rec["decision"] if stage != "selection" else ("include" if rec["include"] else "exclude"),
+            "criteria": criteria, "note": note, "judged": judged,
             "criteria_hash": rec["criteria_hash"], "protocol_version": rec.get("protocol_version"),
             "recorded_at": ledger.now(), "via": via}
 

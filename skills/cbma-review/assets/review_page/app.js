@@ -1135,7 +1135,7 @@ function sideItem(stage, it, ui) {
       + (it.close ? ` · ${fmt(it.close)} borderline` : '') + (it.reviewed && !reviewed(stage, it) ? ' · partly reviewed' : '');
   } else {
     if (it.verdict) { mark = it.verdict.verdict === 'agree' ? '✓' : '✗'; cls = it.verdict.verdict; }
-    meta = it.decision + (it.deciding.length ? ' · ' + it.deciding.join(', ') : '')
+    meta = it.decision + (it.no_analysis ? ' · no analysis selected' : '') + (it.deciding.length ? ' · ' + it.deciding.join(', ') : '')
       + (it.close.length ? ' · unclear ' + it.close.join(', ') : '');
   }
   return h('button', { class: 'item', 'aria-current': String(it.pmid === ui.cur), onclick: () => { ui.cur = it.pmid; ui.cell = null; render(); } },
@@ -1156,6 +1156,14 @@ async function paneScreening(pane, stage, it) {
     h('p', { class: 'reason' }, it.reason),
     it.close.length ? h('p', { class: 'small unsure', title: BORDERLINE }, 'Borderline: the judge left ', it.close.map((c) => [critChip(c, texts(c)), ' ']),
       'unclear. Reading it the other way would change the decision.') : null,
+    // Combined mode: the judge screened it in, but the study was then excluded because none of its
+    // analyses was selected. Say so here, where it otherwise looks like it should have passed.
+    it.no_analysis ? h('div', { class: 'no-analysis' },
+      h('strong', {}, 'Excluded at analysis selection: no qualifying analysis. '),
+      'The study meets the study criteria, but none of its analyses was selected for any meta-analysis, so it contributes nothing to the maps. ',
+      'Your verdict here is on the study criteria. ',
+      h('button', { type: 'button', class: 'link-btn', onclick: () => { Object.assign(stageUi('selection'), { cur: it.pmid, cell: null, criterion: '', unreviewed: false, only: null, caps: Object.assign({}, EVERY) }); go('selection'); } },
+        'Audit its analyses ›')) : null,
     it.flags.map((f) => h('p', { class: 'flag' }, '⚠ ' + f)));
 
   if (stage === 'abstract') {

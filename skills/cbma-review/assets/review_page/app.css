@@ -1222,3 +1222,15 @@ td.quick .btn + .btn { margin-left: 6px; }
     scroll-behavior: auto !important;
   }
 }
+
+/* A combined-mode study screened in by the judge but excluded for having no analysis selected. */
+.no-analysis {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.no-analysis strong { color: var(--warn); }
