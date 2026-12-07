@@ -339,8 +339,12 @@ function viewOverview(main) {
   const ov = S.ov, rep = S.report || {}, st = ov.status || {};
   const a = st.abstract_screening || {}, r = st.fulltext_retrieval || {}, f = st.fulltext_screening || {};
   const totalRecords = ov.records || 0;
-  const totalDenom = Math.max(1, totalRecords);
-  const pctLabel = (n) => (n == null || !totalRecords ? '' : (n === totalRecords ? '100%' : `${Math.max(1, Math.round((n / totalDenom) * 100))}%`));
+  // A pilot judges a sample of the records, so its funnel counts (and percentages, and bar widths)
+  // are out of the sample, not out of every record identified.
+  const pilotSample = ov.pilot ? Math.min(totalRecords, (ov.judged && ov.judged.abstract) || 0) : 0;
+  const base = pilotSample || totalRecords;
+  const totalDenom = Math.max(1, base);
+  const pctLabel = (n) => (n == null || !base ? '' : (n === base ? '100%' : `${Math.max(1, Math.round((n / totalDenom) * 100))}%`));
 
   const progress = (view) => (ov.lanes[view] || []).reduce((p, l) => [p[0] + l.reviewed, p[1] + l.size], [0, 0]);
   const reviewStages = ['abstract', 'fulltext', 'selection'];
@@ -452,9 +456,15 @@ function viewOverview(main) {
 
   const prisma = h('div', { class: 'prisma' },
     prismaRow({
-      label: 'Records identified', n: totalRecords, pct: pctLabel(totalRecords),
+      label: 'Records identified', n: totalRecords, pct: pilotSample ? '' : pctLabel(totalRecords),
       summary: rep.neurostore_search ? 'Retrieved from NeuroStore coordinate database.' : 'Retrieved from PubMed search query.',
     }),
+    pilotSample ? prismaRow({
+      label: 'In the pilot sample', n: pilotSample, pct: '100%',
+      branchTitle: `${fmt(totalRecords - pilotSample)} not in the pilot`,
+      branchSub: 'Judged when the full review runs',
+      summary: `The pilot judges a sample of ${fmt(pilotSample)} of the ${fmt(totalRecords)} records. The counts below are for this sample only.`,
+    }) : null,
     prismaRow({
       label: 'Passed abstract screening', n: (a.include || 0) + (a.uncertain || 0), pct: pctLabel((a.include || 0) + (a.uncertain || 0)),
       view: 'abstract',
