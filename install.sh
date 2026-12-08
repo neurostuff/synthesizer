@@ -6,14 +6,15 @@
 #   curl -fsSL https://raw.githubusercontent.com/neurostuff/synthesizer/main/install.sh | bash -s -- ~/reviews
 #   (SYNTHESIZER_REPO and SYNTHESIZER_REF choose another repository or branch.)
 #
-# 1. Links the skills into .claude/skills (Claude Code) and .agents/skills (Codex and Gemini CLI).
-# 2. Copies the agent definitions into .claude/agents.
+# 1. Links the skills into .claude/skills (Claude Code, OpenCode) and .agents/skills (Codex,
+#    Gemini CLI).
+# 2. Copies the agent definitions into .claude/agents, and the stage runner into .opencode/agents.
 # 3. Builds WORKSPACE/.venv from the package's uv.lock (uv if installed, else python3 -m venv
 #    and the pinned requirements.lock.txt), so every review runs on the tested versions and
 #    nothing is installed into the system Python. --no-env skips this and uses python3.
 #    SYNTHESIZER_GROUPS chooses the optional groups (default: "meta elsevier").
-# 4. Writes .claude/settings.json rules that stop Claude Code from editing the installed
-#    skills and agent definitions (they are links into this package).
+# 4. Writes .claude/settings.json and opencode.json rules that stop Claude Code and OpenCode
+#    from editing the installed skills and agent definitions (they are links into this package).
 # 5. Records every installed file, and the interpreter, in .synthesizer.lock.
 #
 # The package was called autonima-skills; the AUTONIMA_SKILLS_* variables still work, and an
@@ -76,6 +77,15 @@ mkdir -p "$ws/.claude/agents"
 cp "$here"/agents/*.md "$ws/.claude/agents/"
 echo "copied $(ls "$here"/agents/*.md | wc -l) agent definitions into $ws/.claude/agents"
 
+# OpenCode's copy of the stage runner: the same instructions as a subagent that runs on the
+# session's own model. OpenCode reads .claude/skills itself, but not Claude's agent format.
+mkdir -p "$ws/.opencode/agents"
+awk 'BEGIN { fm = 0 }
+     /^---$/ && fm < 2 { fm++; if (fm == 2) { print "mode: subagent"; print "---" } else print; next }
+     fm == 1 { if ($0 ~ /^description:/) print; next }
+     { print }' "$here/agents/cbma-stage-runner.md" > "$ws/.opencode/agents/cbma-stage-runner.md"
+echo "wrote the stage runner for OpenCode into $ws/.opencode/agents"
+
 py="$(command -v python3)"
 if [ "$make_env" = 1 ]; then
   env="$ws/.venv"
@@ -111,6 +121,28 @@ rules += [f"{tool}({rel})" for tool in ("Edit", "Write")
 deny += [r for r in rules if r not in deny]
 path.write_text(json.dumps(settings, indent=2) + "\n")
 print(f"wrote {len(rules)} edit/write-deny rules into {path}")
+
+# OpenCode matches an edit's path relative to the project root (the git root, or the
+# filesystem root outside git), and "*" crosses "/", so each rule is a suffix glob.
+if (ws / "opencode.jsonc").exists() or (ws / ".opencode" / "opencode.json").exists():
+    print("an OpenCode config other than opencode.json exists; add the edit-deny rules to it by hand")
+    sys.exit(0)
+path = ws / "opencode.json"
+try:
+    config = json.loads(path.read_text()) if path.exists() else {"$schema": "https://opencode.ai/config.json"}
+except ValueError:
+    print(f"{path} is not plain JSON; add the edit-deny rules to it by hand")
+    sys.exit(0)
+edit = config.setdefault("permission", {}).setdefault("edit", {})
+if isinstance(edit, str):
+    edit = config["permission"]["edit"] = {"*": edit}
+edit.setdefault("*", "allow")                      # last match wins: the general rule first
+globs = [".claude/skills", ".claude/agents", ".agents/skills", ".opencode/agents",
+         f"{pkg.name}/skills", f"{pkg.name}/agents"]
+for g in globs:
+    edit[f"*{g}/*"] = "deny"
+path.write_text(json.dumps(config, indent=2) + "\n")
+print(f"wrote {len(globs)} edit-deny rules into {path}")
 PY
 
 # Record what was installed, with the interpreter. `ledger.py status` compares against it and
@@ -122,13 +154,13 @@ echo "run the scripts with: $py"
 # What to do next: start a coding agent in the workspace. Judges run as sessions of the same
 # CLI, under its login, so name the ones found and how to check each one's login.
 found=()
-for cli in claude codex gemini; do
+for cli in claude codex gemini opencode; do
   if command -v "$cli" >/dev/null 2>&1; then found+=("$cli"); fi
 done
 echo
 echo "Installed. Next:"
 if [ ${#found[@]} -eq 0 ]; then
-  echo "  No coding agent found. Install Claude Code, Codex or Gemini CLI, log in, then:"
+  echo "  No coding agent found. Install Claude Code, Codex, Gemini CLI or OpenCode, then:"
   found=(claude)
 fi
 echo "  cd \"$ws\" && ${found[0]}"
@@ -138,5 +170,7 @@ for cli in "${found[@]}"; do
     claude) echo "  (check the judges' login with: claude auth status)" ;;
     codex) echo "  (check the judges' login with: codex login status)" ;;
     gemini) echo "  (Gemini CLI: run gemini once to sign in)" ;;
+    opencode) echo "  (OpenCode with an open-weights model: start the model server first, e.g." \
+                   "OLLAMA_CONTEXT_LENGTH=65536 ollama serve)" ;;
   esac
 done

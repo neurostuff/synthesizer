@@ -7,8 +7,9 @@ description: Run a coordinate-based neuroimaging meta-analysis as a systematic r
 
 You are running a systematic review whose output is a coordinate-based
 meta-analysis (CBMA). The judgments are made by fresh judge sessions of your own
-harness, one per batch; small bundled scripts do the bookkeeping. No LLM API keys
-are involved.
+harness, one per batch, or by calls to a model server the user runs (open-weights
+models); small bundled scripts do the bookkeeping. No LLM API keys are involved, except
+a hosted model server's when the user chooses one.
 
 This skill is the entry point. It tells you the order of stages and the rules. Each
 stage has its own skill with the detailed instructions:
@@ -103,8 +104,8 @@ There are two kinds of question, and they are asked differently.
 
 **Planning: few questions, in up to three rounds, then a draft.** Before `review.yaml`
 exists, ask only the questions that define the review, in rounds (steps 1 to 3 below).
-Each round is one AskUserQuestion call, which takes up to four questions, and each round
-asks only what the answers before it left open:
+Each round is one AskUserQuestion call (in OpenCode, one `question` tool call), which takes
+up to four questions, and each round asks only what the answers before it left open:
 1. **Where the studies come from.**
 2. **The scope, and the settings:** the meta-analyses and any neighbouring scope; where the
    coordinates come from (after PubMed); and one question that shows the settings the
@@ -156,8 +157,8 @@ and it is asked on its own.
 **Decisions during the review: one per question.** A problem a stage runner raises, a
 change to the protocol, or anything that changes which studies, analyses or maps
 result:
-- **One decision per question.** In Claude Code, ask with AskUserQuestion; otherwise
-  ask one numbered question per message. Never put several such decisions in one
+- **One decision per question.** In Claude Code, ask with AskUserQuestion; in OpenCode,
+  with the `question` tool; otherwise ask one numbered question per message. Never put several such decisions in one
   message to be answered in a line.
 - **Each option states its scope in numbers:** how many studies and analyses it
   touches. It also says whether it is recorded in the protocol (an amendment) or not,
@@ -212,6 +213,15 @@ the pipeline.
        resumed or compacted sessions, so a review never silently switches judges midway.
      - **With Gemini CLI,** ask for a model id and set
        `judges: {harness: gemini, model: ...}`.
+     - **With an open-weights model** (in OpenCode, or whenever the user wants a local or
+       open model), the judges call a model server:
+       `judges: {harness: openai-compatible, model: <the name the server serves>}`, plus
+       `endpoint:` when it isn't Ollama on this machine (`http://127.0.0.1:11434/v1`) and
+       `api_key_env:` (the variable's name, never the key) when the server needs a key.
+       Offer the models the server lists (`ollama list`, or `<endpoint>/models`).
+       Here, recommend the model you run on when the same local server serves you: most
+       machines hold one model in memory at a time, and a second model would be reloaded
+       for every batch. The rule above is about subscription cost and does not apply.
 2. **Round 2: the scope, and the settings.** One call: the scope questions that apply, the
    coordinate source after PubMed, and last the settings question (Asking the user).
    - **After NeuroStore, the judges read NeuroStore's records: a setting, not a question.**
@@ -295,12 +305,16 @@ the pipeline.
    - Run `LEDGER check REVIEW`. Fix what it reports before going on, for example a
      missing package, a judge CLI that is not logged in (the user runs `claude auth
      login` in a terminal), or imaging terms in a NeuroStore query.
+     - **With a model server,** the check makes one small call to it. It fails when the
+       server is down, doesn't serve the model, ignores the response schema, or has a
+       context window under 32k tokens; give the user its fix in one line (for Ollama,
+       `OLLAMA_CONTEXT_LENGTH=65536 ollama serve`). It warns under 64k.
 5. **Search.** Run the search (stage 1 below), and report the count.
    - **Then ask for known studies, as a question of its own.** They are optional, so
      the question offers a way to skip, but it is never folded into a longer message: a
      line at the end of the search report is missed when the next line asks to go ahead
-     (the VBM pilot). In Claude Code, ask with AskUserQuestion and nothing else in the
-     call:
+     (the VBM pilot). In Claude Code, ask with AskUserQuestion (in OpenCode, the `question`
+     tool) and nothing else in the call:
      - question: "Do you know studies that belong in this review? I'll check the search
        finds them, the pilot will judge them first, and the review page will show where
        each one ended up.";
@@ -545,7 +559,8 @@ version judged, and the export carries the same record.
 
 Every judged stage (abstract, fulltext, extraction, selection) is run by
 `scripts/run_stage.py`. For each batch it starts a fresh, tool-free judge session of
-the harness's CLI (`claude -p`, `codex exec`, or `gemini -p`), supplies the stage skill and the
+the harness's CLI (`claude -p`, `codex exec`, or `gemini -p`) or, with `judges.harness:
+openai-compatible`, makes one call to the model server; it supplies the stage skill and the
 complete inputs inline, and takes back one JSON response, which the ledger
 validates. It then ingests, retries what was rejected, and prints one JSON summary.
 
@@ -563,14 +578,20 @@ or `gpt-6-luna` in Codex unless the user chose another. It is never your own mod
 The runner runs the script, audits the stage, and returns a short report, so your
 context grows by one report per stage.
 
+**OpenCode: the same, with the `task` tool.** `install.sh` writes the stage runner to
+`.opencode/agents/cbma-stage-runner.md`. When it is there, give each judged stage to one
+`cbma-stage-runner` task (`subagent_type: cbma-stage-runner`) with the prompt above. It
+runs on your model and keeps the batch loop out of your context.
+
 **Codex, Gemini CLI, or no stage-runner subagent: run the script yourself.**
 
 ```bash
 PYTHON SKILLS/cbma-review/scripts/run_stage.py REVIEW --stage <stage> --model <model id> \
-    --harness <codex|gemini> [--size <n>] [--limit N]
+    --harness <codex|gemini|openai-compatible> [--size <n>] [--limit N]
 ```
 
-Then do the stage's audit (below) yourself.
+Give the command a 10-minute timeout (600000 ms; in OpenCode, the shell tool's `timeout`):
+it runs for up to 9 minutes. Then do the stage's audit (below) yourself.
 
 **Desktop coding agents without a standalone judge CLI.** If `ledger.py check` reports
 that `claude`, `codex`, or `gemini` is not installed or signed in, give the user a clear
@@ -586,7 +607,9 @@ fallback without a judge CLI* below).
   Do not start a second loop; report the `stage_busy` record and stop.
 - **5 (`usage_limited` / `provider_blocked`):** the provider refused a call (usage,
   session or rate limit). Dispatch stops; report it, and run again after the limit
-  resets. A refused call does not use up an item's attempts.
+  resets. A refused call does not use up an item's attempts. With a model server, it
+  means the server is down, busy, or truncating prompts (context window too small):
+  quote the first judge failure's error, and run again once the user has fixed it.
 - **6 (`retry_exhausted`):** all remaining pending items failed `--max-attempts` times
   (3 by default, counted across calls for unchanged inputs) and no dispatchable work
   remains. They stay pending. This is an execution problem, never a scientific

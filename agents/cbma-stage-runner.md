@@ -49,8 +49,10 @@ string `AGENT/effort-<level>`, for example `claude-code/claude-sonnet-5-5/effort
    What it does:
    - makes the batches;
    - loads the scientific skill and complete inputs in Python, then starts a fresh
-     tool-free `claude -p` judge for one structured response; Python saves its raw
-     output for ledger validation (effort and thinking budgets retain their settings);
+     tool-free judge for one structured response (a `claude -p`, `codex exec` or `gemini -p`
+     session, or one call to the model server with `judges.harness: openai-compatible`);
+     Python saves its raw output for ledger validation (effort and thinking budgets retain
+     their settings);
    - ingests, and retries rejected items;
    - prints a JSON summary.
 
@@ -58,7 +60,9 @@ string `AGENT/effort-<level>`, for example `claude-code/claude-sonnet-5-5/effort
    - **Exit code 0:** nothing the stage can batch is pending.
    - **Exit code 3:** dispatchable work remains. Run the same command again, until it exits 0.
    - **Exit code 5 (`usage_limited` / `provider_blocked`):** stop immediately and report;
-     do not retry in a tight loop. Refused calls do not consume item attempts.
+     do not retry in a tight loop. Refused calls do not consume item attempts. With a model
+     server (`openai-compatible`), it means the server is down, busy, or too small a context
+     window: quote the first judge failure's error.
    - **Exit code 6 (`retry_exhausted`):** all remaining pending items used up their
      attempts (3 by default, counted across calls) and no dispatchable work remains. Stop
      and report them: an execution problem, never a scientific exclusion.
@@ -74,7 +78,8 @@ string `AGENT/effort-<level>`, for example `claude-code/claude-sonnet-5-5/effort
      Report the items; do not keep retrying.
    - **Record the numbers:** keep the summaries' accepted, rejected, judge failures and
      `usage` token totals for your report.
-3. **Fallback,** only when the `claude` CLI is not available to you. Dispatch judges
+3. **Fallback,** only when `run_stage.py` cannot reach any judge: no judge CLI is
+   available to you and the review does not use a model server. Dispatch judges
    yourself: run `LEDGER batches`, then start one judge subagent per batch file, at most 8
    at a time, with exactly this prompt:
 
