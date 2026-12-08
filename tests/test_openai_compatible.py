@@ -80,6 +80,11 @@ class FakeOllama:
                     return self.reply(404, {"error": "not found"})
                 if "busy" in outer.mode:
                     return self.reply(503, {"error": "server busy, please try again"})
+                if "no_temperature" in outer.mode and "temperature" in body:
+                    # As Portkey relays Claude 5.5's refusal: other text in the body says "reasoning".
+                    return self.reply(400, {"error": {"message": "anthropic error: `temperature` is deprecated "
+                                                                 "for this model.", "type": "invalid_request_error"},
+                                            "hook_results": {"checks": "reasoning guardrail passed"}})
                 if "no_effort" in outer.mode and "reasoning_effort" in body:
                     return self.reply(400, {"error": {"message": f'"{MODEL}" does not support thinking'}})
                 self.reply(200, outer.answer(body))
@@ -185,6 +190,21 @@ def test_a_model_without_adjustable_reasoning_is_judged_at_its_default_and_says_
     assert [("reasoning_effort" in c["body"]) for c in server.chats()] == [True, False, True, False]
     records = [json.loads(p.read_text()) for p in (rv / "work" / "abstract" / "judge_responses").glob("*/attempt.json")]
     assert {r["effort_applied"] for r in records} == {False}
+
+
+def test_a_parameter_the_model_refuses_is_dropped_and_recorded(tmp_path, capsys, server):
+    """Claude 5.5 refuses temperature; through a gateway, the refusal arrives in a body that also
+    says "reasoning" elsewhere, which once dropped the effort instead."""
+    server.mode.add("no_temperature")
+    ws, rv = review(tmp_path, {"harness": "openai-compatible", "model": MODEL, "endpoint": server.endpoint})
+    code, summary = run(rv, capsys)
+    assert code == 0 and summary["accepted"] == 3
+    accepted = [c["body"] for c in server.chats() if "temperature" not in c["body"]]
+    assert accepted and all(b["reasoning_effort"] == "low" for b in accepted)
+    records = [json.loads(p.read_text()) for p in (rv / "work" / "abstract" / "judge_responses").glob("*/attempt.json")]
+    assert {(r["effort_applied"], tuple(r["params_dropped"])) for r in records} == {(True, ("temperature",))}
+    # Cloudflare-fronted gateways refuse Python's default agent (error 1010).
+    assert all(c["headers"]["User-Agent"].startswith("synthesizer-judges/") for c in server.chats())
 
 
 def test_a_server_that_is_down_stops_the_stage_and_refunds_attempts(tmp_path, capsys):

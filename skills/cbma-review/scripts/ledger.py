@@ -1633,7 +1633,9 @@ def endpoint_checks(spec: dict, add) -> None:
     weights = ", ".join(str(identity[k]) for k in ("parameter_size", "quantization_level") if identity.get(k))
     add("judge_endpoint", True, f"{endpoint} serves {model}" + (f" ({weights})" if weights else "")
         + (f", digest {single_response.identity_tag(identity)}" if identity.get("digest") else "")
-        + f"; a small call took {result['seconds']}s")
+        + f"; a small call took {result['seconds']}s"
+        + ("; the model refused temperature, so judges sample at its default"
+           if "temperature" in result.get("params_dropped", []) else ""))
     add("judge_schema", result["schema_enforced"],
         "the server constrains replies to the response schema" if result["schema_enforced"] else
         "the server ignored the response schema (response_format json_schema); judges would often return "

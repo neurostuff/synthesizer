@@ -1092,6 +1092,7 @@ def gemini(prepared, command, model, effort, timeout, directory=None):
 # models served locally (Ollama, LM Studio, llama.cpp, vLLM, SGLang) or by a hosted provider.
 
 DEFAULT_ENDPOINT = 'http://127.0.0.1:11434/v1'      # Ollama's OpenAI-compatible API
+USER_AGENT = 'synthesizer-judges/' + VERSION + ' (+https://github.com/neurostuff/synthesizer)'
 # Context windows, in tokens. On ~33,000 benchmark judge calls, prompts reached 26-39k tokens at
 # the 99th percentile of each stage (73k at most, a pair of full texts) and replies with
 # reasoning ~15k at the 95th. Below the minimum, batches routinely do not fit.
@@ -1099,7 +1100,11 @@ MIN_CONTEXT = 32768
 RECOMMENDED_CONTEXT = 65536
 # Judge efforts as OpenAI-style reasoning_effort values.
 _REASONING_EFFORT = {'low': 'low', 'medium': 'medium', 'high': 'high', 'xhigh': 'high', 'max': 'high'}
-_EFFORT_REFUSED = re.compile(r'reasoning|think', re.I)
+# Request parameters a server may refuse for a given model, and the words its 400 uses for each:
+# models without adjustable reasoning refuse reasoning_effort ("does not support thinking"), and
+# Claude 5.5 refuses temperature ("`temperature` is deprecated for this model").
+OPTIONAL_PARAMS = {'reasoning_effort': re.compile(r'reasoning|think', re.I),
+                   'temperature': re.compile(r'temperature', re.I)}
 
 
 class EndpointError(ValueError):
@@ -1131,7 +1136,9 @@ def http_json(url, body=None, api_key=None, timeout=60):
     """GET (no body) or POST JSON; the key, when given, goes only in the Authorization header
     and never into an error message. A timeout is raised as TimeoutError."""
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
-    headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+    # Cloudflare-fronted gateways (Portkey, others) refuse Python's default "Python-urllib"
+    # agent with error 1010, so name the client.
+    headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': USER_AGENT}
     if api_key:
         headers['Authorization'] = 'Bearer ' + api_key
     request = urllib.request.Request(url, data=data, headers=headers, method='GET' if body is None else 'POST')
@@ -1233,17 +1240,37 @@ def chat_request(model, system, prompt, schema, effort):
     return body
 
 
-def chat(endpoint, body, api_key=None, timeout=None):
-    """POST once. A model without adjustable reasoning may refuse reasoning_effort: then retry
-    once without it. Returns (reply, whether the effort was sent and accepted)."""
-    url = _url(endpoint, 'chat/completions')
+def refused_param(exc, body):
+    """The optional parameter a 400 refuses: one the error message names exactly, else one its
+    words describe. Only the message counts, not the whole body: a gateway's body carries other
+    text (Portkey adds guardrail results), which once matched "reasoning" for a temperature error."""
+    if exc.status != 400:
+        return None
     try:
-        return http_json(url, body, api_key, timeout), 'reasoning_effort' in body
-    except EndpointError as exc:
-        if exc.status == 400 and 'reasoning_effort' in body and _EFFORT_REFUSED.search(exc.body or ''):
-            body = {k: v for k, v in body.items() if k != 'reasoning_effort'}
-            return http_json(url, body, api_key, timeout), False
-        raise
+        error = json.loads(exc.body or '').get('error')
+        message = error.get('message') if isinstance(error, dict) else error
+    except (ValueError, AttributeError):
+        message = None
+    message = message if isinstance(message, str) else (exc.body or '')
+    sent = [k for k in OPTIONAL_PARAMS if k in body]
+    return (next((k for k in sent if k in message), None)
+            or next((k for k in sent if OPTIONAL_PARAMS[k].search(message)), None))
+
+
+def chat(endpoint, body, api_key=None, timeout=None):
+    """POST, and when the server refuses an optional parameter for this model (HTTP 400 naming
+    it), retry without it, once per parameter. Returns (reply, the optional parameters dropped)."""
+    url = _url(endpoint, 'chat/completions')
+    dropped = []
+    while True:
+        try:
+            return http_json(url, body, api_key, timeout), dropped
+        except EndpointError as exc:
+            refused = refused_param(exc, body)
+            if refused is None:
+                raise
+            body = {k: v for k, v in body.items() if k != refused}
+            dropped.append(refused)
 
 
 def chat_reply(reply):
@@ -1313,12 +1340,12 @@ def openai_compatible(prepared, endpoint, model, effort, timeout, api_key=None, 
         {'endpoint': endpoint, **{k: v for k, v in body.items() if k != 'messages'}}))
     if identity:
         atomic_json(directory / 'server.json', json.dumps(identity))
-    status, error, reply, recovery, effort_applied = 'failed', None, {}, None, None
+    status, error, reply, recovery, dropped = 'failed', None, {}, None, None
     try:
         if not prepared['ready']:
             raise ValueError('no readable items; see input_manifest.json')
         try:
-            reply, effort_applied = chat(endpoint, body, api_key, timeout)
+            reply, dropped = chat(endpoint, body, api_key, timeout)
         except TimeoutError:
             raise subprocess.TimeoutExpired('POST ' + _url(endpoint, 'chat/completions'), timeout) from None
         atomic_json(directory / 'http_response.json', json.dumps(reply, ensure_ascii=False))
@@ -1351,7 +1378,9 @@ def openai_compatible(prepared, endpoint, model, effort, timeout, api_key=None, 
         usage, reported = chat_usage(reply)
         finish_attempt(directory, status=status, error=error, recovery=recovery,
                        usage=usage if reported else None, usage_reported=reported,
-                       effort_applied=effort_applied,
+                       effort_applied=None if dropped is None else ('reasoning_effort' in body
+                                                                     and 'reasoning_effort' not in dropped),
+                       params_dropped=dropped,
                        served_model=reply.get('model') if isinstance(reply, dict) else None,
                        system_fingerprint=reply.get('system_fingerprint') if isinstance(reply, dict) else None)
 
@@ -1365,14 +1394,15 @@ def probe(endpoint, model, effort='low', api_key=None, timeout=300):
     produce it only when the server constrains its output to that schema."""
     started = time.monotonic()
     body = chat_request(model, 'Answer briefly.', 'What is the capital of France?', PROBE_SCHEMA, effort)
-    reply, effort_applied = chat(endpoint, body, api_key, timeout)
+    reply, dropped = chat(endpoint, body, api_key, timeout)
     text = chat_reply(reply)
     try:
         validate_shape(parse_reply(text), PROBE_SCHEMA)
         enforced = True
     except ValueError:
         enforced = False
-    return {'schema_enforced': enforced, 'effort_applied': effort_applied,
+    return {'schema_enforced': enforced, 'effort_applied': 'reasoning_effort' not in dropped,
+            'params_dropped': dropped,
             'seconds': round(time.monotonic() - started, 1),
             'output_tokens': (chat_usage(reply)[0] or {}).get('output_tokens'),
             'served_model': reply.get('model'), 'reply': None if enforced else text[:200]}
