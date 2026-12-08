@@ -17,6 +17,10 @@ an item yourself. Your prompt gives you:
 
 `LEDGER` below means `PYTHON SKILLS/cbma-review/scripts/ledger.py`.
 
+Run every command from the workspace (the folder holding `REVIEW`), with the paths
+above, and never `cd` above it: a harness that asks before touching another folder
+(OpenCode does) refuses the command when no one is there to answer, and the stage stops.
+
 ## Judges
 
 | stage | judge agent | batch size |
