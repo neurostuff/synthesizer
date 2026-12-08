@@ -1,5 +1,5 @@
 [project]
-site_name = "Synthesizer"
+site_name = "Neurosynth/Synthesizer"
 site_description = "Coordinate-based neuroimaging meta-analysis as a systematic review, run as agent skills"
 site_url = "https://neurostuff.github.io/synthesizer/"
 repo_url = "https://github.com/neurostuff/synthesizer"
@@ -22,15 +22,14 @@ nav = [
     { "Planning a review" = "guide/planning.md" },
     { "Pilot and review page" = "guide/pilot.md" },
     { "Running a review" = "guide/running.md" },
-    { "NeuroStore" = "guide/neurostore.md" },
-    { "Full text" = "guide/full-text.md" },
     { "Results" = "guide/results.md" },
   ] },
   { "Reference" = [
+    { "NeuroStore" = "guide/neurostore.md" },
+    { "Full text" = "guide/full-text.md" },
     { "review.yaml" = "reference/review-yaml.md" },
     { "Commands" = "reference/commands.md" },
     { "The review folder" = "reference/review-folder.md" },
-    { "Harnesses and judges" = "reference/harnesses.md" },
     { "Troubleshooting" = "reference/troubleshooting.md" },
   ] },
   { "Examples" = [

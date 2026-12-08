@@ -20,7 +20,7 @@ See [Choosing a mode](../docs/modes.md) to compare all four options.
 
 ## Starting from an example
 
-From your workspace (where you ran `install.sh`), copy any template into a fresh folder:
+From your reviews folder, copy any example `review.yaml` into a fresh subfolder (from a local clone or downloaded from GitHub):
 
 ```bash
 mkdir emotion_regulation && cp synthesizer/examples/emotion-regulation/review.yaml emotion_regulation/

@@ -12,7 +12,7 @@ This page gives you a quick map of the structure. For every key and default valu
 |---|---|---|
 | `name` | Short project identifier | Used in output titles and filenames |
 | `objective` | Plain-English statement of the meta-analysis goal | **Required**; shown to every judge |
-| `judges` | `harness` and `model` | Registered in the protocol and enforced by `run_stage.py` ([Harnesses](harnesses.md#the-judges-model)) |
+| `judges` | `harness` and `model` | Registered in the protocol and enforced by `run_stage.py` |
 | `search` | `query`, `date_from`, `date_to`, `pmids`, `pmids_file`, `email`, `neurostore` | Omit dates to search all publication years ([NeuroStore search](../guide/neurostore.md#search)) |
 | `screening.abstract` | `inclusion` (required), `exclusion`, `objective`, `instructions` | Keep lenient: exclude only when the abstract clearly fails |
 | `screening.fulltext` | Same fields, plus `text` and `select_analyses` | Strict: include only when every inclusion criterion is met |

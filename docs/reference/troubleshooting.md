@@ -25,7 +25,7 @@ Return codes from `run_stage.py`:
 
 **Windows users:** `install.sh` requires a POSIX shell, so run it inside WSL—or install Synthesizer as a native plugin with `uv` / Python 3.10+ and let `bootstrap.py` create the workspace `.venv`.
 
-**Hitting usage limits faster than expected:** Judges share your subscription quota with your chat session. To stretch your plan further, use a mid-sized judge model (like Sonnet), stay on the default NeuroStore records mode, pilot before launching the full run, and keep NeuroStore full-text search turned off.
+**Hitting usage limits faster than expected:** Judges share your subscription quota with your chat session—see [Usage limits](../guide/running.md#usage-limits) for tips on stretching a subscription across large reviews.
 
 ## The protocol
 
@@ -36,7 +36,7 @@ Return codes from `run_stage.py`:
 
 **`amend` refuses to run:** `ledger.py amend` checks for an interactive terminal (TTY) because it requires typed human confirmation. Run it directly in your terminal instead of asking the agent to execute it.
 
-**`status` reports drift from `.synthesizer.lock`:** An installed skill, script, or judge setting changed since `install.sh` ran (most commonly after a `git pull`). Note that editing a stage skill re-opens decisions for that stage. If the update was intentional, run `ledger.py lock WORKSPACE` (see [Installing](harnesses.md#installing)).
+**`status` reports drift from `.synthesizer.lock`:** An installed skill, script, or judge setting changed since `install.sh` ran (most commonly after a `git pull`). Note that editing a stage skill re-opens decisions for that stage. If the update was intentional, run `ledger.py lock WORKSPACE` to record the new version.
 
 **"unknown key" from `ledger.py init`:** You have a typo or a misplaced field in `review.yaml`. Unknown keys fail loudly so settings aren't quietly ignored—check the valid keys in [`review.yaml`](review-yaml.md).
 

@@ -20,7 +20,7 @@ Here is a condensed transcript of the planning dialogue between the agent and th
 | Round 1 | Where should the studies come from? | NeuroStore (recommended) |
 | | Which model should the judges use? | `claude-sonnet-5-5` (recommended) |
 | Round 2 | What should the judges read? | NeuroStore's records (recommended) |
-| | Which contrasts should the meta-analysis target? | Three: down-regulation, up-regulation, maintain |
+| | Which meta-analyses should the review include? | Three: down-regulation, up-regulation, maintain |
 | | Should adjacent paradigms be in scope? | Pool clinical and healthy samples |
 | | *Extra constraints from the user:* | Only fMRI; drop ROI and small-volume-corrected analyses at selection; exclude empathy and perspective-taking tasks; no between-group contrasts; require reappraisal for both regulation meta-analyses |
 | Search | 2,359 hits—many looked unrelated due to bare "up-/down-regulation" terms. Narrow the query? | Narrow it (free, since nothing was judged yet) |
@@ -79,6 +79,6 @@ You can also start with an empty folder as shown in the [quick start](../../docs
 
 ## Adapting it for your question
 
-- **Regulation strategies:** Both regulation meta-analyses currently require cognitive reappraisal. Edit the local criteria if you want to pool multiple strategies or carve out expressive suppression as its own map.
+- **Regulation strategies:** Both regulation meta-analyses currently require cognitive reappraisal. Edit their criteria if you want to pool multiple strategies or carve out expressive suppression as its own map.
 - **Clinical comparisons:** This setup pools clinical and healthy samples while excluding between-group contrasts at selection. To compare patients vs. controls directly, drop the between-group exclusion and define separate directional meta-analyses.
 - **Unannotated studies:** Add `- type: pmc` under `fulltext.sources` right below `neurostore` if you want judges to fall back to PMC articles when a NeuroStore record isn't available.
