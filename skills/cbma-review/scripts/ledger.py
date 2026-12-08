@@ -167,7 +167,20 @@ def load_spec(review: Path) -> dict:
     if not path.exists():
         raise LedgerError(f"{path} not found")
     spec = yaml.safe_load(path.read_text()) or {}
+    normalize_spec(spec)
     validate_spec(spec)
+    return spec
+
+
+def normalize_spec(spec: dict) -> dict:
+    """`selection.meta_analyses` is what reviews call each map; `selection.targets` is its older
+    name, still accepted. Internally both are `targets`, so a review written either way has the same
+    criteria and hashes, and no decision re-opens for a review that keeps its old key."""
+    selection = spec.get("selection")
+    if isinstance(selection, dict) and "meta_analyses" in selection:
+        if "targets" in selection:
+            raise LedgerError("selection has both meta_analyses and targets (its older name): keep one")
+        selection["targets"] = selection.pop("meta_analyses")
     return spec
 
 
@@ -244,6 +257,7 @@ def _check_keys(obj: dict, allowed_key: str, where: str) -> None:
 
 def validate_spec(spec: dict) -> None:
     """Reject unknown keys everywhere. A typo must fail loudly, not be ignored."""
+    normalize_spec(spec)
     _check_keys(spec, "", "")
     if not spec.get("objective"):
         raise LedgerError("review.yaml needs an objective")
@@ -330,11 +344,11 @@ def validate_spec(spec: dict) -> None:
     _check_keys(selection.get("global") or {}, "selection.global", "selection.global")
     names = set()
     for i, t in enumerate(selection.get("targets") or []):
-        _check_keys(t, "selection.target", f"selection.targets[{i}]")
+        _check_keys(t, "selection.target", f"selection.meta_analyses[{i}]")
         if not t.get("name") or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", t["name"]):
-            raise LedgerError(f"selection.targets[{i}].name must be an identifier like working_memory")
+            raise LedgerError(f"selection.meta_analyses[{i}].name must be an identifier like working_memory")
         if t["name"] in names:
-            raise LedgerError(f"duplicate target name {t['name']}")
+            raise LedgerError(f"duplicate meta-analysis name {t['name']}")
         names.add(t["name"])
     _check_keys(spec.get("meta") or {}, "meta", "meta")
     if (spec.get("meta") or {}).get("unknown_space", "mni") not in ("mni", "exclude"):

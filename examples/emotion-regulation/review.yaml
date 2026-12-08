@@ -1,7 +1,8 @@
 # The default mode: NeuroStore records, with screening and selection in one pass.
 # This is the protocol (v2) of a real review, planned by a user new to the package and
 # benchmarked against NeuroMetaBench's emotion regulation meta-analysis; see README.md beside
-# this file. Only the judges key is added: the run used the same model, its default then.
+# this file. Only the judges key is added (the run used the same model, its default then),
+# and `targets` is spelled `meta_analyses`, its newer name; the criteria are unchanged.
 name: emotion_regulation
 objective: >
   Identify task-based neuroimaging studies in which participants (healthy or
@@ -66,7 +67,7 @@ selection:
       - Contrast from an empathy or perspective-taking task with no instruction to amplify or dampen one's own emotional response
       - Correlation with a behavioural, clinical or other covariate
       - Connectivity or other non-activation maps
-  targets:
+  meta_analyses:
     - name: down_regulation
       description: Activation when participants decrease their emotional response using reappraisal, compared with a baseline condition
       inclusion:

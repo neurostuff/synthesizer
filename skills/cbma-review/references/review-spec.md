@@ -70,22 +70,22 @@ extraction:
   #                             # {reparse: ["12345678"]} has judges read and extract these studies' articles
   #                             # instead, after their NeuroStore parse was flagged wrong
 
-selection:                      # analysis-level selection for each meta-analytic target
-  global:                       # apply to every target; become GI1.., GE1..
+selection:                      # analysis-level selection, one entry per meta-analysis (the older key `targets` is still accepted)
+  global:                       # global criteria, applied to every meta-analysis; become GI1.., GE1..
     inclusion:
       - Whole-brain analysis (not restricted to a region of interest)
     exclusion:
       - Conjunction analyses
-  targets:
+  meta_analyses:
     - name: wm_patients_vs_controls      # identifier: letters, digits, underscore
       description: Working-memory load effects contrasting patients with controls
-      inclusion:                         # become I1.., E1.. within this target
+      inclusion:                         # local criteria; become I1.., E1.. within this meta-analysis
         - Between-group contrast of patients and controls
         - The contrast isolates working-memory load or task versus baseline
       exclusion:
         - Resting-state or connectivity maps
-      instructions: ""                   # optional, guidance for this target only
-  instructions: ""                       # optional, guidance for every target
+      instructions: ""                   # optional, guidance for this meta-analysis only
+  instructions: ""                       # optional, guidance for every meta-analysis
   text: focused                          # focused (default: Methods+Results+table notes) | full
 
 meta:
@@ -153,12 +153,12 @@ Pre-extracted records (for example Pondie's, or NeuroStore's with
 ### Combined mode
 
 With `screening.fulltext.select_analyses: true` (it needs `extraction.records`), one
-judge per study decides the full-text criteria and every analysis × target at once:
+judge per study decides the full-text criteria and every analysis × meta-analysis at once:
 1. Run `import-analyses` right after retrieval.
 2. Run the full-text stage with the `screen-and-select` skill.
 
 - **No eligible analysis:** a study that passes screening but has no analysis eligible
-  for any target is recorded as excluded (`no_eligible_analysis`).
+  for any meta-analysis is recorded as excluded (`no_eligible_analysis`).
 - **Hashes:** the full-text and selection decisions share one hash, over both criteria
   sets and the three skill files.
 
@@ -199,7 +199,7 @@ Every decision stores two hashes, and it stays valid only while both still match
 | reading NeuroStore records (adding or removing the `neurostore` source), or `reading-records.md` | full-text and selection decisions |
 | a study's NeuroStore record (its features, fetched again after deleting `neurostore/features.json`) | that study's full-text decision, and its selection decisions once re-imported |
 | a study added to `extraction.neurostore.reparse` | that study's full-text, extraction and selection decisions |
-| a target's criteria or instructions | selection decisions |
+| a meta-analysis's local criteria or instructions, or the global criteria | selection decisions |
 | a skill file under `SKILLS/` | every decision of the stages that skill instructs |
 
 Nothing else re-opens a decision. Re-running a stage after a change batches only

@@ -105,8 +105,8 @@ string `AGENT/effort-<level>`, for example `claude-code/claude-sonnet-5-5/effort
    - **fulltext in combined mode** (the batch's `skill` is `screen-and-select`): the
      fulltext checks above, then the selection checks below, since the same judges made
      both decisions. Report `excluded_no_eligible_analysis` from status.
-   - **selection:** report included analyses and studies per target. Flag any target
-     below 10 studies, and any analysis carrying a label that the target rules make
+   - **selection:** report included analyses and studies per meta-analysis. Flag any meta-analysis
+     below 10 studies, and any analysis carrying a label that the meta-analysis rules make
      inconsistent with another label.
 
 ## Rules

@@ -156,7 +156,7 @@ def exclusion_reasons(rv: ledger.Review, stage: str) -> List[dict]:
             no_criterion += 1
     rows = [{"id": k, "text": crit_texts.get(k, k), "n": n} for k, n in counts.most_common()]
     if no_criterion:
-        label = "No eligible analysis matched a target" if stage == "fulltext" else "Excluded without a specific criterion"
+        label = "No eligible analysis matched a meta-analysis" if stage == "fulltext" else "Excluded without a specific criterion"
         rows.append({"id": None, "text": label, "n": no_criterion})
     rows.sort(key=lambda r: -r["n"])
     return rows

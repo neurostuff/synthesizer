@@ -64,7 +64,7 @@ Return codes from `run_stage.py`:
 
 **The review page says it stopped:** The local server exits when you click **Finish review** or after three hours without activity. Just ask your agent to launch it again—all of your saved verdicts stay intact in `REVIEW/pilot/`.
 
-**The results page shows no brain map:** Make sure your browser supports WebGL 2 and has an internet connection on first open (to load NiiVue from `cdn.jsdelivr.net`). Also check `results/meta/<target>/summary.json`—`run_meta.py` skips targets with fewer than 10 included studies by default.
+**The results page shows no brain map:** Make sure your browser supports WebGL 2 and has an internet connection on first open (to load NiiVue from `cdn.jsdelivr.net`). Also check `results/meta/<meta-analysis>/summary.json`—`run_meta.py` skips meta-analyses with fewer than 10 included studies by default.
 
 ## Long runs
 

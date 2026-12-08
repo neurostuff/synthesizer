@@ -1,7 +1,8 @@
 # A clinical review in the default mode: structural MRI (voxel-based morphometry) in PTSD,
 # patients against controls. This is the protocol of a real review, planned by a user new to
 # the package and benchmarked against NeuroMetaBench's PTSD meta-analysis; see README.md beside
-# this file. Only the judges key and the comments are added.
+# this file. Only the judges key and the comments are added, and `targets` is spelled
+# `meta_analyses`, its newer name; the criteria are unchanged.
 name: vbm_ptsd
 objective: >
   Identify voxel-based morphometry (VBM) studies of gray matter volume or density in
@@ -58,7 +59,7 @@ selection:
       - Correlation with a behavioural or clinical covariate
       - Region of interest (ROI) or small volume correction (SVC) analysis
       - Analysis of treatment effects or longitudinal change
-  targets:
+  meta_analyses:
     - name: ptsd_lt_controls
       description: Gray matter volume or density lower in PTSD than in controls
       inclusion:

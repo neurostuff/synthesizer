@@ -95,7 +95,7 @@ Three optional JSON config files inside `WORKSPACE/.claude/agents/` are also tra
 
 - `judge_thinking_budgets.json` — fixed per-stage thinking token budgets for a specific Claude model;
 - `judge_input_views.json` — custom input view for extraction judges;
-- `judge_output_formats.json` — selection output format (`compact` by default, or one full object per analysis × target pair).
+- `judge_output_formats.json` — selection output format (`compact` by default, or one full object per analysis × meta-analysis pair).
 
 ## What each decision records
 

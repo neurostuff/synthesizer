@@ -202,3 +202,31 @@ def test_status_reports_the_chain(rv, monkeypatch):
     assert p["version"] == 2 and p["amendments"] == 1 and p["matches_live"]
     assert [(v["version"], v["kind"], v["judgments"]) for v in p["versions"]] == [(1, "registration", 2),
                                                                                   (2, "amendment", 0)]
+
+
+def test_meta_analyses_is_the_documented_name_for_targets(tmp_path):
+    """Reviews call each map a meta-analysis. `selection.meta_analyses` and its older name
+    `selection.targets` give identical criteria and hashes, so no decision re-opens either way."""
+    import importlib.util, sys
+    spec = importlib.util.spec_from_file_location("ledger_names", ROOT / "skills/cbma-review/scripts/ledger.py")
+    led = importlib.util.module_from_spec(spec)
+    sys.modules["ledger_names"] = led
+    spec.loader.exec_module(led)
+    body = ("objective: t\nsearch: {query: q}\nscreening:\n  abstract: {inclusion: [H]}\n"
+            "  fulltext: {inclusion: [W]}\nselection:\n  global: {inclusion: [Whole brain]}\n"
+            "  KEY:\n    - {name: decrease, inclusion: [Reappraise > look]}\n")
+    hashes = {}
+    for key in ("targets", "meta_analyses"):
+        review = tmp_path / key
+        review.mkdir()
+        (review / "review.yaml").write_text(body.replace("KEY", key))
+        rv = led.Review(review)
+        hashes[key] = {s: rv.criteria[s]["hash"] for s in led.STAGES}
+        assert list(rv.criteria["selection"]["payload"]["targets"]) == ["decrease"]
+    assert hashes["targets"] == hashes["meta_analyses"]
+    both = tmp_path / "both"
+    both.mkdir()
+    (both / "review.yaml").write_text(body.replace("KEY", "targets") +
+                                      "  meta_analyses:\n    - {name: increase, inclusion: [x]}\n")
+    with pytest.raises(led.LedgerError, match="both meta_analyses and targets"):
+        led.Review(both)

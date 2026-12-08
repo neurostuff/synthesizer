@@ -248,7 +248,7 @@ def test_selection_verdicts_per_cell_and_agreeing_with_the_rest(server, review):
     sel = call(server, "/api/findings")[1]["stages"]["selection"]
     assert [c["id"] for c in sel["criteria"]] == ["food:I1"] and sel["criteria"][0]["text"] == "Food cue > neutral"
     assert {ln["label"]: (ln["size"], ln["reviewed"], ln["agree"]) for ln in sel["lanes"]} == {
-        "Analysis × target, selected": (3, 3, 3), "Analysis × target, not selected": (5, 3, 2)}
+        "Analysis × meta-analysis, selected": (3, 3, 3), "Analysis × meta-analysis, not selected": (5, 3, 2)}
 
 
 def test_target_counts_add_up_and_shared_criteria_are_counted_once_per_analysis(review):

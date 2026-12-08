@@ -7,7 +7,7 @@ const S = {
   mapUi: { focused: 0, visible: null, uncorr: false, customThr: null, opacity: 0.75, nv: null, loaded: [], seq: 0, nvPromise: null, tplBuf: null, mapBufs: {} },
 };
 const VIEWS = [['overview', 'Report'], ['abstract', 'Abstracts'], ['fulltext', 'Full texts'],
-               ['selection', 'Analyses'], ['targets', 'Targets'], ['findings', 'Feedback']];
+               ['selection', 'Analyses'], ['targets', 'Meta-analyses'], ['findings', 'Feedback']];
 const LAYER_PALETTE = [
   { cmap: 'warm', neg: 'winter', hex: '#f59e0b' },
   { cmap: 'winter', neg: 'warm', hex: '#0ea5e9' },
@@ -90,7 +90,15 @@ function go(view) {
 // ------------------------------------------------------------------ shared pieces
 function chip(decision) {
   const cls = { include: 'include', exclude: 'exclude', uncertain: 'uncertain', incomplete: 'incomplete' }[decision] || '';
-  return h('span', { class: 'chip ' + cls }, decision);
+  return h('span', { class: 'chip ' + cls }, decision === 'uncertain' ? uncertainLabel().toLowerCase() : decision);
+}
+// An uncertain abstract is not a verdict against the study: it goes on to the next stage, which a
+// new user cannot guess from the word alone. Say where it goes, in the stage's own name.
+function nextStageName() {
+  return viewLabel('fulltext', 'Full text').toLowerCase();
+}
+function uncertainLabel() {
+  return `Uncertain (passes to ${nextStageName()})`;
 }
 // A criterion's state, coloured by what it does to the study: an exclusion criterion that is met
 // counts against it, like an inclusion criterion that is not.
@@ -131,13 +139,13 @@ function criteriaTable(criteria, texts) {
 function outcomes(stage, decision) {
   if (stage === 'selection') return decision ? { agree: 'Include', disagree: 'Exclude' } : { agree: 'Exclude', disagree: 'Include' };
   return ({ include: { agree: 'Include', disagree: 'Exclude' }, exclude: { agree: 'Exclude', disagree: 'Include' },
-            uncertain: { agree: 'Uncertain', disagree: 'Exclude' },
+            uncertain: { agree: uncertainLabel(), disagree: 'Exclude' },
             incomplete: { agree: 'Incomplete', disagree: 'Text is complete' } })[decision] || null;
 }
 
 // The verdict bar: agree, or disagree with the criterion the judge misapplied and a note. With
 // `outcome`, the buttons name the decision each choice stands for. With `quick`, disagreeing saves
-// at once and the reason is optional (an analysis x target cell: in or out says it all).
+// at once and the reason is optional (an analysis x target cell: include or exclude says it all).
 function verdictBar({ existing, criteria, texts, deciding, onSave, agreeLabel, outcome, quick }) {
   const ids = Object.keys(criteria);
   const state = { form: false, picked: new Set(), note: '', busy: false, all: false };
@@ -331,8 +339,12 @@ function viewOverview(main) {
   const ov = S.ov, rep = S.report || {}, st = ov.status || {};
   const a = st.abstract_screening || {}, r = st.fulltext_retrieval || {}, f = st.fulltext_screening || {};
   const totalRecords = ov.records || 0;
-  const totalDenom = Math.max(1, totalRecords);
-  const pctLabel = (n) => (n == null || !totalRecords ? '' : (n === totalRecords ? '100%' : `${Math.max(1, Math.round((n / totalDenom) * 100))}%`));
+  // A pilot judges a sample of the records, so its funnel counts (and percentages, and bar widths)
+  // are out of the sample, not out of every record identified.
+  const pilotSample = ov.pilot ? Math.min(totalRecords, (ov.judged && ov.judged.abstract) || 0) : 0;
+  const base = pilotSample || totalRecords;
+  const totalDenom = Math.max(1, base);
+  const pctLabel = (n) => (n == null || !base ? '' : (n === base ? '100%' : `${Math.max(1, Math.round((n / totalDenom) * 100))}%`));
 
   const progress = (view) => (ov.lanes[view] || []).reduce((p, l) => [p[0] + l.reviewed, p[1] + l.size], [0, 0]);
   const reviewStages = ['abstract', 'fulltext', 'selection'];
@@ -341,12 +353,12 @@ function viewOverview(main) {
 
   const page = h('div', { class: 'page' });
 
-  // Protocol objective & pilot notice
-  if (ov.objective || ov.pilot) {
+  // Pilot notice. The objective is not repeated here: it is in the title's tooltip and the
+  // results page's method, and at the top it only added reading before the first action.
+  if (ov.pilot) {
     add(page, h('div', { class: 'objective-lead' },
-      ov.objective ? h('p', { class: 'prose muted' }, ov.objective) : null,
-      ov.pilot ? h('div', { class: 'pilot-callout' },
-        `Pilot run (${fmt(ov.judged.abstract)} of ${fmt(ov.records)} abstracts judged). Inspect individual decisions below to record study-level feedback and refine protocol criteria before running the full review.`) : null));
+      h('div', { class: 'pilot-callout' },
+        `Pilot run (${fmt(ov.judged.abstract)} of ${fmt(ov.records)} abstracts judged). Audit its decisions to refine the criteria before the full review.`)));
   }
 
   // 1. Interactive PRISMA study selection funnel
@@ -440,13 +452,19 @@ function viewOverview(main) {
   const targetList = rep.targets || [];
   const mappedSummary = targetList.length
     ? targetList.map((t) => `${humanize(t.name)} (${fmt(t.studies)} ${t.studies === 1 ? 'study' : 'studies'})`).join(' · ')
-    : 'No meta-analysis targets defined.';
+    : 'No meta-analyses defined.';
 
   const prisma = h('div', { class: 'prisma' },
     prismaRow({
-      label: 'Records identified', n: totalRecords, pct: pctLabel(totalRecords),
+      label: 'Records identified', n: totalRecords, pct: pilotSample ? '' : pctLabel(totalRecords),
       summary: rep.neurostore_search ? 'Retrieved from NeuroStore coordinate database.' : 'Retrieved from PubMed search query.',
     }),
+    pilotSample ? prismaRow({
+      label: 'In the pilot sample', n: pilotSample, pct: '100%',
+      branchTitle: `${fmt(totalRecords - pilotSample)} not in the pilot`,
+      branchSub: 'Judged when the full review runs',
+      summary: `The pilot judges a sample of ${fmt(pilotSample)} of the ${fmt(totalRecords)} records. The counts below are for this sample only.`,
+    }) : null,
     prismaRow({
       label: 'Passed abstract screening', n: (a.include || 0) + (a.uncertain || 0), pct: pctLabel((a.include || 0) + (a.uncertain || 0)),
       view: 'abstract',
@@ -483,9 +501,11 @@ function viewOverview(main) {
   const flowSec = h('section', { class: 'report-section' },
     h('div', { class: 'section-head' },
       h('h2', {}, 'Study selection'),
-      h('button', { type: 'button', class: 'btn', onclick: () => go(nextStage) },
+      h('button', { type: 'button', class: 'btn primary cta', onclick: () => go(nextStage) },
         nextDone ? 'Continue auditing decisions ›' : 'Audit decisions & give feedback ›')),
-    h('p', { class: 'section-sub' }, 'Select any stage or exclusion criterion to inspect individual studies and record feedback for the next version of this review.'),
+    h('p', { class: 'section-sub' }, nextDone
+      ? 'Click Continue auditing decisions to pick up where you left off.'
+      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time; your notes shape the next version of the criteria.'),
     prisma,
     rec ? h('p', { class: 'prisma-note' },
       `${plural(rec.judged_from_record, 'study was', 'studies were')} judged from NeuroStore's study record rather than the full article` +
@@ -530,11 +550,11 @@ function viewOverview(main) {
       const openTarget = (name) => { Object.assign(targetsUi(), { cur: name, row: null }); go('targets'); };
       add(page, h('section', { class: 'report-section' },
         h('div', { class: 'section-head' },
-          h('h2', {}, 'Targets'),
+          h('h2', {}, 'Meta-analyses'),
           h('button', { type: 'button', class: 'link-btn', onclick: () => go('targets') }, 'Inspect selected analyses ›')),
         h('table', { class: 'plain' },
-          h('tr', {}, h('th', {}, 'Target'), h('th', { class: 'num' }, 'Studies'), h('th', { class: 'num' }, 'Selected analyses'),
-            h('th', { class: 'num' }, 'Left out (shared)'), h('th', { class: 'num' }, 'Left out (target)')),
+          h('tr', {}, h('th', {}, 'Meta-analysis'), h('th', { class: 'num' }, 'Studies'), h('th', { class: 'num' }, 'Selected analyses'),
+            h('th', { class: 'num' }, 'Left out (global criteria)'), h('th', { class: 'num' }, 'Left out (local criteria)')),
           tc.map((t) => h('tr', {},
             h('td', {}, h('button', { class: 'btn link', onclick: () => openTarget(t.name) }, humanize(t.name))),
             h('td', { class: 'num' }, fmt(t.studies)),
@@ -657,7 +677,7 @@ function mountMapsViewer(rep) {
     if (sm) sm.textContent = `${label} · ${plural((t.included || []).length, 'study', 'studies')}`;
     if (ct) {
       const tbody = h('tbody', {});
-      if (!nPeaks) add(tbody, h('tr', {}, h('td', { class: 'empty', colspan: '4' }, t.has_corrected ? 'No cluster reaches significance after correction.' : 'No map fitted for this target.')));
+      if (!nPeaks) add(tbody, h('tr', {}, h('td', { class: 'empty', colspan: '4' }, t.has_corrected ? 'No cluster reaches significance after correction.' : 'No map fitted for this meta-analysis.')));
       else {
         for (const c of t.clusters) {
           const row = h('tr', {
@@ -776,7 +796,7 @@ function mountMapsViewer(rep) {
       .filter((x) => x.target && (ui.uncorr ? x.target.has_uncorrected : x.target.has_corrected));
     const opWrap = byId('rep-opacity-wrap');
     if (!toLoad.length) {
-      setStatus(ui.visible.size ? `No ${kind} map available for the selected targets.` : 'Select at least one map on the right to display it.');
+      setStatus(ui.visible.size ? `No ${kind} map available for the selected meta-analyses.` : 'Select at least one map on the right to display it.');
       if (opWrap) opWrap.hidden = true;
       const rd = byId('rep-readout'); if (rd) rd.replaceChildren();
       nv.updateGLVolume();
@@ -907,7 +927,7 @@ function buildMethodSection(ov, rep) {
   const prose = [
     h('p', {}, `Candidate studies were identified through a ${rep.neurostore_search ? 'NeuroStore' : 'PubMed'} search ${range}. ` +
       `Automated judge sessions screened abstracts, then ${ov.neurostore_records ? "NeuroStore's structured study records" : 'full-text articles'}, ` +
-      'against the numbered protocol criteria below, and selected eligible analyses for each meta-analysis target. ' +
+      'against the numbered protocol criteria below, and selected eligible analyses for each meta-analysis. ' +
       'Every decision records its judge model and protocol version.'),
   ];
   const targets = rep.targets || [];
@@ -926,7 +946,7 @@ function buildMethodSection(ov, rep) {
   const crit = rep.criteria || {};
   const selBody = h('div', { class: 'disclosure-body' });
   if (crit.selection_global && Object.keys(crit.selection_global).length) {
-    add(selBody, h('div', {}, h('div', { class: 'crit-group-title' }, 'Shared across all targets'), critGrid(crit.selection_global)));
+    add(selBody, h('div', {}, h('div', { class: 'crit-group-title' }, 'Global criteria (every meta-analysis)'), critGrid(crit.selection_global)));
   }
   for (const [name, cMap] of Object.entries(crit.selection_targets || {})) {
     add(selBody, h('div', {}, h('div', { class: 'crit-group-title' }, humanize(name)), critGrid(cMap)));
@@ -960,7 +980,7 @@ function buildMethodSection(ov, rep) {
         h('p', { class: 'subtle' }, 'Reported as unavailable, not excluded. Abstracts judged include come first. ' +
           (rec ? 'List PMC or a local folder after the neurostore source and re-run retrieval to read their articles.' : 'Add full texts to a local folder and re-run retrieval.')),
         h('ul', { class: 'clean small' }, ov.unavailable.map((it) => h('li', {}, it.title || '(no title)',
-          h('div', { class: 'tiny' }, it.abstract === 'uncertain' ? 'abstract uncertain · ' : '', it.no_record ? `${it.no_record} · ` : '', studyLinks(it))))))));
+          h('div', { class: 'tiny' }, it.abstract === 'uncertain' ? `abstract uncertain, passed to ${nextStageName()} · ` : '', it.no_record ? `${it.no_record} · ` : '', studyLinks(it))))))));
   }
 
   const methodMeta = [
@@ -1115,7 +1135,7 @@ function sideItem(stage, it, ui) {
       + (it.close ? ` · ${fmt(it.close)} borderline` : '') + (it.reviewed && !reviewed(stage, it) ? ' · partly reviewed' : '');
   } else {
     if (it.verdict) { mark = it.verdict.verdict === 'agree' ? '✓' : '✗'; cls = it.verdict.verdict; }
-    meta = it.decision + (it.deciding.length ? ' · ' + it.deciding.join(', ') : '')
+    meta = it.decision + (it.no_analysis ? ' · no analysis selected' : '') + (it.deciding.length ? ' · ' + it.deciding.join(', ') : '')
       + (it.close.length ? ' · unclear ' + it.close.join(', ') : '');
   }
   return h('button', { class: 'item', 'aria-current': String(it.pmid === ui.cur), onclick: () => { ui.cur = it.pmid; ui.cell = null; render(); } },
@@ -1136,6 +1156,14 @@ async function paneScreening(pane, stage, it) {
     h('p', { class: 'reason' }, it.reason),
     it.close.length ? h('p', { class: 'small unsure', title: BORDERLINE }, 'Borderline: the judge left ', it.close.map((c) => [critChip(c, texts(c)), ' ']),
       'unclear. Reading it the other way would change the decision.') : null,
+    // Combined mode: the judge screened it in, but the study was then excluded because none of its
+    // analyses was selected. Say so here, where it otherwise looks like it should have passed.
+    it.no_analysis ? h('div', { class: 'no-analysis' },
+      h('strong', {}, 'Excluded at analysis selection: no qualifying analysis. '),
+      'The study meets the study criteria, but none of its analyses was selected for any meta-analysis. ',
+      'Your verdict here is on the study criteria only. ',
+      h('button', { type: 'button', class: 'link-btn', onclick: () => { Object.assign(stageUi('selection'), { cur: it.pmid, cell: null, criterion: '', unreviewed: false, only: null, caps: Object.assign({}, EVERY) }); go('selection'); } },
+        'Audit its analyses ›')) : null,
     it.flags.map((f) => h('p', { class: 'flag' }, '⚠ ' + f)));
 
   if (stage === 'abstract') {
@@ -1243,7 +1271,7 @@ async function paneSelection(pane, it, ui) {
 
   const read = h('div', { class: 'read wide' });
   add(read, h('h2', {}, it.title || '(no title)'), h('div', { class: 'meta' }, studyLinks(it)),
-    !it.n_selected ? h('p', { class: 'flag' }, '⚠ Included at full text, but no analysis was selected for any target, so this study is in no map.') : null);
+    !it.n_selected ? h('p', { class: 'flag' }, '⚠ Included at full text, but no analysis was selected for any meta-analysis, so this study is in no map.') : null);
   const table = h('table', { class: 'matrix' }, h('tr', {}, h('th', {}, 'Analysis'), targets.map((t) => h('th', {}, humanize(t))), h('th', {})));
   for (const a of d.analyses) {
     const aid = a.analysis_id, row = cellsOf(aid), on = curAid === aid;
@@ -1255,14 +1283,14 @@ async function paneSelection(pane, it, ui) {
     let cells;
     if (outOfAll(aid)) {
       cells = h('td', { colspan: targets.length }, h('button', { class: 'cell out wide', 'aria-expanded': String(on), onclick: () => open(aid, '*') },
-        h('span', { class: 'lead' }, 'Out of every target '), sharedOut(aid).map((id) => [critChip(id, all[id] || ''), ' ']),
+        h('span', { class: 'lead' }, 'Excluded from every meta-analysis '), sharedOut(aid).map((id) => [critChip(id, all[id] || ''), ' ']),
         closest(aid).reason));
     } else {
       cells = targets.map((t) => {
         const c = (d.cells[aid] || {})[t];
         if (!c) return h('td', {}, h('span', { class: 'tiny' }, 'not judged'));
         return h('td', {}, h('button', { class: 'cell ' + (c.include ? 'in' : 'out'), 'aria-pressed': String(on && curTarget === t), title: c.reason,
-          onclick: () => open(aid, t) }, c.include ? 'In' : 'Out',
+          onclick: () => open(aid, t) }, c.include ? 'Include' : 'Exclude',
           c.verdict ? h('span', { class: 'v ' + c.verdict.verdict }, c.verdict.verdict === 'agree' ? ' ✓' : ' ✗') : null));
       });
     }
@@ -1279,7 +1307,7 @@ async function paneSelection(pane, it, ui) {
           if (!c) return null;
           return h('tr', { class: curTarget === t ? 'on' : null },
             h('td', {}, h('button', { class: 'btn link', 'aria-pressed': String(curTarget === t), onclick: () => { ui.cell = [aid, t]; render(); } }, t)),
-            h('td', {}, h('span', { class: 'chip' + (c.include ? ' include' : '') }, c.include ? 'In' : 'Out'),
+            h('td', {}, h('span', { class: 'chip ' + (c.include ? 'include' : 'exclude') }, c.include ? 'Include' : 'Exclude'),
               c.close ? h('span', { class: 'unsure tiny', title: CLOSE }, ' borderline') : null),
             h('td', { class: 'ids' }, c.deciding.filter((id) => !shared.includes(id)).map((id) => [critChip(id, texts(t)(id) || ''), ' '])),
             h('td', {}, c.reason),
@@ -1334,11 +1362,11 @@ async function paneSelection(pane, it, ui) {
       const criteria = Object.fromEntries(Object.entries(row[0].criteria).filter(([id]) => id.startsWith('G')));
       const existing = left.length ? null : (row.find((c) => c.verdict.verdict === 'disagree') || row[0]).verdict;
       barEl = verdictBar({ existing, criteria, texts: (id) => all[id], deciding: shared, onSave: saveAll,
-        outcome: { agree: 'Exclude from every target', disagree: 'Include' }, quick: true });
+        outcome: { agree: 'Exclude from every meta-analysis', disagree: 'Include' }, quick: true });
     } else {
       const agree = () => saveAll('agree', [], '').catch((e) => banner(e.message));
       if (left.length) S.keys.a = agree;
-      barEl = hint(left.length ? 'Agree or disagree per target in the row above, or agree with all of them here.' : 'You have reviewed this analysis for every target.',
+      barEl = hint(left.length ? 'Agree or disagree per meta-analysis in the row above, or agree with all of them here.' : 'You have reviewed this analysis for every meta-analysis.',
         left.length ? h('button', { class: 'btn good', onclick: agree }, 'Agree', h('kbd', {}, 'A')) : null);
     }
   } else {
@@ -1426,7 +1454,7 @@ async function viewTargets(main) {
           h('td', {}, c.from.length ? null : h('span', { class: 'muted' }, 'No peak inside the cluster, only nearby ones.'), c.from.map((s) => h('div', {}, h('button', { class: 'btn link plain clip', title: s.title, onclick: () => follow({ view: 'selection', pmid: s.pmid }) }, s.title || s.pmid))))))) : null) : null));
 
   if (!rows.length) {
-    add(page, h('p', { class: 'empty' }, '⚠ No analysis was selected for this target.'));
+    add(page, h('p', { class: 'empty' }, '⚠ No analysis was selected for this meta-analysis.'));
   } else {
     const table = h('table', { class: 'matrix picked' }, h('tr', {}, h('th', {}, 'Study'), h('th', {}, 'Analysis selected, and why'), h('th', { class: 'num' }, 'Peaks'), h('th', {})));
     for (const s of studies) {
@@ -1632,20 +1660,20 @@ const SCREENING_TOUR = [
 ];
 const TOURS = {
   overview: [
-    ['.prisma', 'Study selection & interactive audit', 'Each row tracks studies through the review alongside the reasons studies were excluded. Select any stage or exclusion criterion to inspect individual studies and record feedback for the next protocol version.'],
+    ['.prisma', 'Study selection & interactive audit', 'Each row tracks studies through the review, with the reasons they were excluded. To begin, click Audit decisions & give feedback. Later, a row or an exclusion criterion opens just its studies.'],
     ['#maps-section', 'Convergence maps', 'Use the checkboxes on the right to overlay multiple maps in distinct colors, or open the Cluster report and Contributing studies accordions below.'],
   ],
   abstract: SCREENING_TOUR,
   fulltext: SCREENING_TOUR,
   selection: [
-    ['.matrix', 'Analyses × targets', 'One row per analysis the study reports, one column per meta-analysis (target). In means the analysis goes into that target’s map. A borderline cell rests on a criterion the judge marked unclear.'],
-    ['.matrix td.name', 'Read an analysis', 'Select its name to see every target’s reason, and agree or disagree with each in one click. Select a description to expand it.'],
-    ['.verdict', 'Agree with all', 'When every cell of a study looks right, agree with all of them at once. A disagreement on a cell needs no reason: in or out says it.'],
+    ['.matrix', 'Analyses × meta-analyses', 'One row per analysis the study reports, one column per meta-analysis. Include means the analysis goes into that meta-analysis’s map; Exclude means it does not. A borderline cell rests on a criterion the judge marked unclear.'],
+    ['.matrix td.name', 'Read an analysis', 'Select its name to see every meta-analysis’s reason, and agree or disagree with each in one click. Select a description to expand it.'],
+    ['.verdict', 'Agree with all', 'When every cell of a study looks right, agree with all of them at once. A disagreement on a cell needs no reason: include or exclude says it.'],
   ],
   targets: [
-    ['.seg', 'One target at a time', 'Each button is a meta-analysis, with the number of analyses it collected.'],
-    ['.target-head', 'What the target collected', 'How many analyses and studies, what kept the others out, and its map’s largest clusters.'],
-    ['.matrix.picked', 'Read down the list', 'Every analysis the target collected, with the judge’s reason. Select one that does not belong and disagree: it should be excluded.'],
+    ['.seg', 'One meta-analysis at a time', 'Each button is a meta-analysis, with the number of analyses it collected.'],
+    ['.target-head', 'What the meta-analysis collected', 'How many analyses and studies, what kept the others out, and its map’s largest clusters.'],
+    ['.matrix.picked', 'Read down the list', 'Every analysis the meta-analysis collected, with the judge’s reason. Select one that does not belong and disagree: it should be excluded.'],
   ],
   findings: [
     ['.card', 'Your audit feedback', 'Your study-level disagreements, grouped by the criterion you named. Finish the review to hand them back to the agent for the next protocol version.'],

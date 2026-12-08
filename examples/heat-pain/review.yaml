@@ -55,8 +55,8 @@ selection:
       - Functional connectivity (psychophysiological interaction or seed-based)
   instructions: >
     Placebo, expectation, attention and drug effects on pain are modulations of pain, not
-    the response to it: contrasts between two painful conditions belong to no target.
-  targets:
+    the response to it: contrasts between two painful conditions belong to no meta-analysis.
+  meta_analyses:
     - name: heat_pain_gt_control
       description: Painful heat greater than rest or non-painful warmth
       inclusion:

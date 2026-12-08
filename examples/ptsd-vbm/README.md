@@ -20,7 +20,7 @@ Note that `search.date_to` stops at 2020 to match the published benchmark meta-a
 | Had a NeuroStore record | 42 (3 lacked a record and were reported as not retrieved) |
 | Included | 22 |
 
-| Target | Studies | Analyses |
+| Meta-analysis | Studies | Analyses |
 |---|---|---|
 | `ptsd_lt_controls` | 17 | 20 |
 | `ptsd_gt_controls` | 3 | 3 |
@@ -53,6 +53,6 @@ Then ask your agent:
 
 ## Adapting it for your question
 
-- **Another clinical population or modality:** Swap out the search terms, population criteria, and target descriptions while keeping the same two-target directional layout (patients < controls and patients > controls).
+- **Another clinical population or modality:** Swap out the search terms, population criteria, and meta-analysis descriptions while keeping one meta-analysis per direction (patients < controls and patients > controls).
 - **Small-volume correction (SVC):** This protocol excludes ROI and SVC analyses. Because NeuroStore records report where the model was fit separately from where inference was performed, your criteria can explicitly rule out SVC.
-- **Control groups:** Right now, both healthy and trauma-exposed controls are accepted together. If you want to separate them, define distinct targets for each control comparison.
+- **Control groups:** Right now, both healthy and trauma-exposed controls are accepted together. If you want to separate them, define distinct meta-analyses for each control comparison.

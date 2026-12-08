@@ -101,3 +101,14 @@ def test_a_target_without_a_map_is_reported_not_dropped(review):
     data = report.build(review, template="AAAA")
     assert [t["name"] for t in data["targets"]] == ["food", "drug"]
     assert all(t["corrected"] is None and t["clusters"] == [] for t in data["targets"])
+
+
+def test_a_viewer_that_cannot_start_keeps_its_reason_on_screen():
+    """A cloud test found the viewer box dark with no explanation: startViewer() showed why
+    (NiiVue blocked, or no WebGL 2) and returned null, and its caller then cleared the status
+    unconditionally. The reason must stay, and each cause must name its own fix."""
+    page = (ROOT / "skills" / "cbma-nimare" / "assets" / "report.html").read_text()
+    assert "if (nv) setStatus('')" in page
+    assert "ui.nv = nv; setStatus('')" not in page
+    assert "could not be loaded from cdn.jsdelivr.net" in page
+    assert "needs WebGL 2" in page and "default browser" in page

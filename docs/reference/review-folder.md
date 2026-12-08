@@ -4,7 +4,7 @@ Everything a review produces lives on disk inside its own folder—nothing criti
 
 ```text
 REVIEW/
-  review.yaml                 your protocol: question, search, criteria, sources, targets
+  review.yaml                 your protocol: question, search, criteria, sources, meta-analyses
   protocol/v001.json ...      registered protocol versions, hash-chained (append-only)
   search/
     records.jsonl             one PubMed metadata record per candidate PMID
@@ -38,7 +38,7 @@ REVIEW/
     criteria.json             all numbered criteria
     prisma.json               PRISMA counts and full protocol history
     nimads/                   studyset.json and annotation.json
-    meta/<target>/            NiMARE NIfTI maps and summary.json
+    meta/<meta-analysis>/            NiMARE NIfTI maps and summary.json
     report.html               self-contained interactive NiiVue results page
     parse_report.{json,md}    side-by-side NeuroStore parse report (optional)
 ```

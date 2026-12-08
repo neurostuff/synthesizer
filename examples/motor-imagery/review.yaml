@@ -59,7 +59,7 @@ selection:
       - Conjunction analysis
       - Correlation with a behavioural covariate
       - Functional connectivity (psychophysiological interaction or seed-based)
-  targets:
+  meta_analyses:
     - name: imagery_gt_baseline
       description: Motor imagery greater than rest or a non-motor control
       inclusion:

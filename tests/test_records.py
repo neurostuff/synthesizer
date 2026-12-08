@@ -209,6 +209,23 @@ def test_combined_mode_screens_and_selects_in_one_pass(review, capsys):
     assert run_ledger("status", review) == 0
     assert json.loads(capsys.readouterr().out)["fulltext_screening"]["excluded_no_eligible_analysis"] == 1
 
+    # The review page shows the judge's own screening decision for it, says why it was excluded,
+    # and lists its analyses on the Analyses tab; the feedback is on the screening decision.
+    pilot = load("pilot", SKILLS / "cbma-review/scripts/pilot.py")
+    page = load("review_page", SKILLS / "cbma-review/scripts/review_page.py")
+    snap = page.Snapshot(review, 0)
+    ft_items = {it["pmid"]: it for it in snap.items("fulltext")}
+    assert ft_items["33333333"]["decision"] == "include" and ft_items["33333333"]["no_analysis"]
+    assert ft_items["33333333"]["lane"] == "included" and not ft_items["11111111"]["no_analysis"]
+    sel = {it["pmid"]: it for it in snap.items("selection")}
+    assert sel["33333333"]["lane"] == "none_selected" and sel["33333333"]["n_selected"] == 0
+    assert snap.overview()["in_no_map"] == 0
+    fulltext_reasons = snap._stage_exclusions("fulltext")
+    assert fulltext_reasons == [{"id": None, "n": 1, "alone": 0,
+                                 "text": "Met every study criterion, but no analysis was selected for any meta-analysis"}]
+    row = pilot.cmd_record(ledger.Review(review), "fulltext", "33333333", "agree", [], None)
+    assert row["judged"] == "include"
+
 
 def test_combined_mode_rejects_an_included_study_missing_pairs(review, capsys):
     (review / "review.yaml").write_text((review / "review.yaml").read_text().replace(

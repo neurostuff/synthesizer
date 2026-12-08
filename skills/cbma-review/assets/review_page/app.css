@@ -281,6 +281,8 @@ nav .nav-count {
 .btn:hover, .util-btn:hover { border-color: var(--ink-3); background: var(--surface); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+/* The one place to start on the Report tab: larger than other buttons, so it reads as the first step. */
+.btn.cta { font-size: var(--text-body); font-weight: 600; padding: 9px 18px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
 .btn.good { border-color: var(--good); color: var(--good); background: var(--bg); }
 .btn.good:hover { background: var(--good-soft); }
 .btn.bad { border-color: var(--bad); color: var(--bad); background: var(--bg); }
@@ -377,7 +379,6 @@ nav .nav-count {
   border-left: 2px solid var(--accent);
   padding: 6px 14px;
   background: var(--accent-soft);
-  max-width: 72ch;
 }
 
 .card {
@@ -1095,8 +1096,9 @@ table.matrix.picked td.num { max-width: none; width: 64px; }
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
 }
 .cell.in { color: var(--good); background: var(--good-soft); border-color: transparent; font-weight: 600; }
-.cell.out { color: var(--ink-3); border-color: transparent; background: none; }
-.cell.out:hover { background: var(--surface-hover); color: var(--ink); }
+/* Same words and colours as decisions elsewhere: include green, exclude red. */
+.cell.out { color: var(--bad); background: var(--bad-soft); border-color: transparent; font-weight: 600; }
+.cell.out:hover { border-color: var(--bad); }
 .cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cell.wide {
   display: -webkit-box;
@@ -1109,7 +1111,7 @@ table.matrix.picked td.num { max-width: none; width: 64px; }
   color: var(--ink-2);
   line-height: 1.45;
 }
-.cell.wide .lead { color: var(--ink-3); }
+.cell.wide .lead { color: var(--bad); font-weight: 600; }
 table.matrix tr.on > td { background: var(--accent-soft); }
 table.matrix tr.why-row > td { background: var(--surface); padding: 10px 14px 14px; }
 tr.why-row table.plain tr.on > td { background: var(--accent-soft); }
@@ -1219,3 +1221,15 @@ td.quick .btn + .btn { margin-left: 6px; }
     scroll-behavior: auto !important;
   }
 }
+
+/* A combined-mode study screened in by the judge but excluded for having no analysis selected. */
+.no-analysis {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.no-analysis strong { color: var(--warn); }

@@ -2,7 +2,7 @@
 
 A Synthesizer review splits responsibilities across three roles:
 
-- **You** set the scientific question, eligibility criteria, and meta-analytic targets, then audit the results.
+- **You** set the scientific question, eligibility criteria, and meta-analyses, then audit the results.
 - **The orchestrator** (the agent session you chat with) helps plan the review, launches each stage, reads summary reports, and stops to ask whenever a scientific or protocol decision comes up. It doesn't screen or extract papers itself.
 - **The judges** make the actual screening, extraction, and selection calls. Each judge is a fresh, tool-free headless session of your coding agent's CLI. It receives one batch of items, the stage's skill instructions, and the full inputs, then returns a single JSON response.
 
@@ -15,10 +15,10 @@ Between those sessions, small deterministic Python scripts handle everything tha
 | 1. Search | Searches NeuroStore's index, then fetches PubMed metadata for those PMIDs | Runs a complete, de-duplicated PubMed search |
 | 2. Abstract screening | Judges evaluate 25 abstracts per batch | Same |
 | 3. Retrieval | Pulls NeuroStore's structured record and analyses for each study | Gathers full-text articles from PMC and any local folders you provide |
-| 4. Full-text screening | Judges read each study's record and decide eligibility **and** target selection in a single pass (combined mode), 2 studies per batch | Judges read 2 full articles per batch |
+| 4. Full-text screening | Judges read each study's record and decide eligibility **and** meta-analysis selection in a single pass (combined mode), 2 studies per batch | Judges read 2 full articles per batch |
 | 5. Coordinates | Imported directly from NeuroStore | Uses NeuroStore where available; judges extract the rest from article tables |
-| 6. Analysis selection | Completed during stage 4 | One judge per study evaluates every analysis × target pair |
-| 7. Meta-analysis | NiMARE fits one map per target | Same |
+| 6. Analysis selection | Completed during stage 4 | One judge per study evaluates every analysis × meta-analysis pair |
+| 7. Meta-analysis | NiMARE fits one map per meta-analysis | Same |
 
 You pick a mode during planning—[Choosing a mode](modes.md) compares all four. You can also blend them, such as reading NeuroStore records first and falling back to PMC articles for studies NeuroStore hasn't annotated yet (see [NeuroStore](guide/neurostore.md) and [Full text](guide/full-text.md)).
 
@@ -50,7 +50,7 @@ Four safeguards follow directly from this design:
 
 ## The protocol
 
-`review.yaml` defines your question, search query, stage criteria, sources, and meta-analytic targets. Nothing can be judged until you confirm the numbered criteria and the agent registers the file as `protocol/v001.json`.
+`review.yaml` defines your question, search query, stage criteria, sources, and meta-analyses. Nothing can be judged until you confirm the numbered criteria and the agent registers the file as `protocol/v001.json`.
 
 - **Before the first judgment,** edits are free—the agent simply registers an updated version.
 - **Once judging has begun** (including during a pilot), changing `review.yaml` requires an **amendment**. Only you can run `ledger.py amend` in your own terminal, with a written `--reason`. It prints a diff, shows exactly how many existing decisions will re-open, and asks you to type confirmation.
@@ -63,7 +63,7 @@ Every protocol version is preserved and hash-chained to the one before it, and t
 |---|---|
 | An abstract criterion | Abstract decisions only (criteria IDs are numbered independently per stage) |
 | A full-text criterion | Full-text decisions |
-| A target's criteria | Selection decisions |
+| A meta-analysis's local criteria, or the global criteria | Selection decisions |
 | A study's full text or NeuroStore record | That study's decisions from that stage onward |
 
 See [How changes propagate](../skills/cbma-review/references/review-spec.md#how-changes-propagate) for the full invalidation matrix.
@@ -78,7 +78,7 @@ Inside `REVIEW/results/`, you'll find:
 
 - PRISMA counts (`prisma.json`), numbered criteria (`criteria.json`), and the full protocol history;
 - a standard NiMADS studyset and annotation (`nimads/`);
-- NiMARE statistical maps and summaries for each target (`meta/<target>/`);
+- NiMARE statistical maps and summaries for each meta-analysis (`meta/<meta-analysis>/`);
 - a self-contained interactive report (`report.html`).
 
 All individual decisions live in `REVIEW/decisions/`, and every judge's raw input hashes and CLI outputs are archived under `REVIEW/work/`. See [The review folder](reference/review-folder.md) for the full directory map.

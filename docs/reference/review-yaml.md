@@ -1,6 +1,6 @@
 # `review.yaml`
 
-`review.yaml` holds your review protocol: the research question, search query, screening criteria, text sources, meta-analytic targets, and NiMARE settings. Usually your agent drafts it with you during planning, though you can also start by copying one of the [examples](../../examples/).
+`review.yaml` holds your review protocol: the research question, search query, screening criteria, text sources, meta-analyses, and NiMARE settings. Usually your agent drafts it with you during planning, though you can also start by copying one of the [examples](../../examples/).
 
 This page gives you a quick map of the structure. For every key and default value, see the full specification in [review-spec.md](../../skills/cbma-review/references/review-spec.md).
 
@@ -18,7 +18,7 @@ This page gives you a quick map of the structure. For every key and default valu
 | `screening.fulltext` | Same fields, plus `text` and `select_analyses` | Strict: include only when every inclusion criterion is met |
 | `fulltext.sources` | Ordered list of `neurostore`, `local`, and `pmc` sources | Tried in order ([Full text](../guide/full-text.md#sources), [records](../guide/neurostore.md#records-instead-of-full-text)) |
 | `extraction` | `drop_unverified`, `instructions`, `records`, `neurostore` | Setting `neurostore` imports NeuroStore coordinates instead of running extraction judges |
-| `selection` | `global`, `targets`, `instructions`, `text` | One target per brain map ([Planning](../guide/planning.md#targets)) |
+| `selection` | `global`, `meta_analyses`, `instructions`, `text` | One meta-analysis per brain map ([Planning](../guide/planning.md#meta-analyses)) |
 | `meta` | `estimator`, `corrector`, `estimator_args`, `corrector_args`, `unknown_space` | Defaults: `mkdadensity`, `fdr`, `mni` |
 
 ## Criteria IDs
@@ -28,8 +28,8 @@ This page gives you a quick map of the structure. For every key and default valu
 | Section | Assigned IDs |
 |---|---|
 | `screening.abstract`, `screening.fulltext` | `I1, I2, ...` and `E1, E2, ...` (numbered separately for each stage) |
-| `selection.global` | `GI1, ...` and `GE1, ...` |
-| Each target in `selection.targets` | `I1, ...` and `E1, ...` within that target |
+| `selection.global` (global criteria: every meta-analysis) | `GI1, ...` and `GE1, ...` |
+| Each meta-analysis in `selection.meta_analyses` (its local criteria) | `I1, ...` and `E1, ...` within that meta-analysis |
 
 Because numbering is independent per stage, adding an abstract criterion won't renumber your full-text rules.
 
@@ -70,7 +70,7 @@ fulltext:
 extraction:
   neurostore: {}
 selection:
-  targets:
+  meta_analyses:
     - name: down_regulation
       inclusion: [Reappraisal to decrease emotion, against a non-regulation baseline]
 ```

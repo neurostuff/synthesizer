@@ -79,7 +79,7 @@ selection:
       - Contrast from an empathy or perspective-taking task with no instruction to amplify or dampen one's own emotional response
       - Correlation with a behavioural, clinical or other covariate
       - Connectivity or other non-activation maps
-  targets:
+  meta_analyses:
     - name: down_regulation
       description: Activation when participants decrease their emotional response using reappraisal, compared with a baseline condition
       inclusion:

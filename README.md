@@ -2,7 +2,7 @@
 
 **Evidence synthesis for neuroimaging, run by your own coding agent.**
 
-Synthesizer runs a coordinate-based neuroimaging meta-analysis as a systematic review inside your coding agent—Claude, Codex, or Gemini, in the desktop app or terminal. It requires a coding agent that can launch isolated subagents or headless CLI sessions (not plain single-thread Chat), so every batch is judged cleanly without filling up your conversation. You describe your research question in plain English, plan the review with the agent, and get statistical brain maps for each target along with a local web page to check every decision.
+Synthesizer runs a coordinate-based neuroimaging meta-analysis as a systematic review inside your coding agent—Claude, Codex, or Gemini, in the desktop app or terminal. It requires a coding agent that can launch isolated subagents or headless CLI sessions (not plain single-thread Chat), so every batch is judged cleanly without filling up your conversation. You describe your research question in plain English, plan the review with the agent, and get statistical brain maps for each meta-analysis along with a local web page to check every decision.
 
 ![The results page of an emotion regulation review](docs/assets/results-report.png)
 

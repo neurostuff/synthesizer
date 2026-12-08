@@ -101,9 +101,9 @@ In this walkthrough, the user accepted the agent's defaults for the first three 
 
 | Planning question | Default | Choice to match the published paper |
 |---|---|---|
-| Which contrasts should the meta-analysis target? | Agent suggests concrete targets with examples | Three targets: down-regulation, up-regulation, maintain |
+| Which contrasts should the meta-analysis target? | Agent suggests concrete meta-analyses with examples | Three meta-analyses: down-regulation, up-regulation, maintain |
 | Which populations should be included? | Healthy adults only | Pool clinical and healthy samples |
-| Any extra task or analysis constraints? | None | Task fMRI only; cognitive reappraisal for both regulation targets; exclude ROI/small-volume-corrected analyses, empathy/perspective-taking tasks, and between-group contrasts |
+| Any extra task or analysis constraints? | None | Task fMRI only; cognitive reappraisal for both regulation meta-analyses; exclude ROI/small-volume-corrected analyses, empathy/perspective-taking tasks, and between-group contrasts |
 
 The agent turns any plain-English constraints you give into numbered inclusion and exclusion criteria.
 
@@ -149,7 +149,7 @@ The agent works through screening, retrieval, analysis selection, and map genera
 
 ## 7. Explore your brain maps
 
-When the run finishes, the agent creates a **results report** and opens it in your browser. It includes an interactive brain viewer where you can overlay targets in different colors, expandable tables of peak regions and contributing studies, and a visual breakdown of how many studies passed or were excluded at each stage. A standalone HTML copy, raw statistcal maps (`.nii.gz`) and study tables are saved in the review folder (e.g. `emotion_regulation/results/`) for easy sharing.
+When the run finishes, the agent creates a **results report** and opens it in your browser. It includes an interactive brain viewer where you can overlay meta-analyses in different colors, expandable tables of peak regions and contributing studies, and a visual breakdown of how many studies passed or were excluded at each stage. A standalone HTML copy, raw statistcal maps (`.nii.gz`) and study tables are saved in the review folder (e.g. `emotion_regulation/results/`) for easy sharing.
 
 ![The results page](assets/results-report.png)
 
@@ -171,4 +171,4 @@ If not, rejoice! You just completed a semi-automated neuroimaging meta-analysis!
 
 - **[Choosing a mode](modes.md):** compare NeuroStore records against full-text and PubMed workflows.
 - **[Examples](../examples/):** explore this emotion regulation review and three other starter templates.
-- **[Planning a review](guide/planning.md):** practical tips on writing criteria and targets that judges interpret reliably.
+- **[Planning a review](guide/planning.md):** practical tips on writing criteria and meta-analyses that judges interpret reliably.

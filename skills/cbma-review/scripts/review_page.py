@@ -87,7 +87,7 @@ MAX_TABLE_ROWS = 80
 
 KNOWN_LANE = ("known", "Studies you named", "You said these belong in the review. Check what the judges did with them.")
 LANES = {
-    "abstract": [KNOWN_LANE, ("uncertain", "Uncertain", "The abstract did not settle a criterion. These show where a criterion is ambiguous."),
+    "abstract": [KNOWN_LANE, ("uncertain", "Uncertain (passes to the next stage)", "The abstract did not settle a criterion, so the study goes on to be judged on its full record or text. These show where a criterion is ambiguous."),
                  ("close", "Borderline", "Excluded on a single criterion, with another left unclear: "
                   "reading that one the other way could have kept the study."),
                  ("excluded", "Excluded", "Final at this stage: check for studies that belong."),
@@ -102,8 +102,9 @@ LANES = {
     "selection": [KNOWN_LANE,
                   ("close", "Borderline", "An analysis was selected on a criterion marked unclear, or left out "
                                            "although no criterion failed."),
-                  ("none_selected", "Nothing selected", "Included studies that contribute no analysis to any target."),
-                  ("selected", "Selected", "Studies with at least one analysis in a target.")],
+                  ("none_selected", "Nothing selected", "Studies that met the study criteria but contribute no analysis "
+                                                         "to any meta-analysis."),
+                  ("selected", "Selected", "Studies with at least one analysis in a meta-analysis.")],
 }
 
 
@@ -273,16 +274,21 @@ class Snapshot:
         out = []
         if stage in ("abstract", "fulltext"):
             for (pmid,), r in self.decisions[stage].items():
-                excluded = r["decision"] == "exclude"
+                # Combined mode records a study that met its criteria but had no analysis selected
+                # as excluded. Here it shows the judge's own screening decision, which is what the
+                # user agrees or disagrees with; its analyses are audited on the Analyses tab.
+                no_analysis = bool(r.get("no_eligible_analysis"))
+                shown = r.get("judged_decision", "include") if no_analysis else r["decision"]
+                excluded = shown == "exclude"
                 # An incomplete text decides nothing, so no criterion is "deciding" for it.
-                it = dict(self._study(pmid), decision=r["decision"], criteria=r.get("criteria") or {},
-                          deciding=[] if r["decision"] == "incomplete" else deciding(r.get("criteria"), excluded),
+                it = dict(self._study(pmid), decision=shown, criteria=r.get("criteria") or {},
+                          deciding=[] if shown == "incomplete" else deciding(r.get("criteria"), excluded),
                           reason=r.get("reason") or "", flags=[],
-                          close=[])
+                          close=[], no_analysis=no_analysis)
                 # Borderline: included with an inclusion criterion left unclear, or excluded on a
                 # single criterion with another left unclear. Unmentioned exclusion criteria on an
                 # include are normal and do not make it borderline.
-                if r["decision"] == "include":
+                if shown == "include":
                     it["close"] = unclear_inclusion(r.get("criteria"))
                 elif excluded and len(it["deciding"]) == 1:
                     it["close"] = unclear(r.get("criteria"))
@@ -300,7 +306,7 @@ class Snapshot:
                         it["flags"].append("judged on the trimmed view")
                     if pmid in self.flags:
                         it["flags"].append("you flagged its parse: " + pilot.PARSE_ISSUES[self.flags[pmid]["issue"]])
-                    it["lane"] = "incomplete" if r["decision"] == "incomplete" else \
+                    it["lane"] = "incomplete" if shown == "incomplete" else \
                         "check" if r.get("ungrounded_evidence") else "close" if it["close"] else \
                         ("excluded" if excluded else "included")
                 if pmid in self.known:
@@ -311,8 +317,10 @@ class Snapshot:
             for (pmid, aid, target), r in self.decisions["selection"].items():
                 # Combined screen-and-select writes all-false selection rows for studies excluded at
                 # full text; keep them in the fulltext lane rather than double-counting in selection.
+                # A study excluded only because no analysis was selected is audited here, though.
                 ft_rec = self.decisions["fulltext"].get((pmid,))
-                if ft_rec is not None and ft_rec.get("decision") != "include":
+                if ft_rec is not None and ft_rec.get("decision") != "include" \
+                        and not ft_rec.get("no_eligible_analysis"):
                     continue
                 cells[pmid].append(r)
             shared = self.criteria["selection"]["payload"]["global"]
@@ -320,7 +328,9 @@ class Snapshot:
                 selected = Counter(r["target"] for r in rows if r["include"])
                 out_by = Counter(c for r in rows if not r["include"]
                                  for c in deciding(r.get("criteria"), True) if c in shared)
+                ft_rec = self.decisions["fulltext"].get((pmid,)) or {}
                 out.append(dict(self._study(pmid), n_analyses=len({r["analysis_id"] for r in rows}),
+                                no_analysis=bool(ft_rec.get("no_eligible_analysis")),
                                 n_selected=len({r["analysis_id"] for r in rows if r["include"]}),
                                 n_cells=len(rows), selected={t: selected.get(t, 0) for t in self.targets},
                                 out_by=[c for c, _ in out_by.most_common(3)],
@@ -610,7 +620,9 @@ class Snapshot:
                 "shared_counts": self.shared_counts(),
                 "unavailable": unavailable, "judges": agents,
                 "in_map": sum(1 for it in selection if it["n_selected"]),
-                "in_no_map": sum(1 for it in selection if not it["n_selected"]),
+                # Studies recorded as excluded for having no analysis selected are counted among
+                # the full-text exclusions, not here.
+                "in_no_map": sum(1 for it in selection if not it["n_selected"] and not it["no_analysis"]),
                 "close": {s: sum(1 for it in self.items(s) if it["close"]) for s in pilot.STAGES},
                 "known": self.known_view(), "checks": [] if pilot_run else self.checks(),
                 "lanes": {s: self.lane_counts(s) for s in pilot.STAGES}, "superseded": superseded,
@@ -662,6 +674,9 @@ class Snapshot:
                                    "full text not judged yet", view="abstract")
             elif ft["decision"] == "incomplete":
                 row.update(outcome="Full text incomplete", tone="warn", view="fulltext", reason=ft.get("reason") or "")
+            elif ft.get("no_eligible_analysis"):
+                row.update(outcome="Excluded: no analysis selected for any meta-analysis", tone="bad",
+                           view="selection", reason=ft.get("reason") or "")
             elif ft["decision"] == "exclude":
                 row.update(outcome="Excluded at full text", tone="bad", view="fulltext",
                            deciding=deciding(ft.get("criteria"), True), reason=ft.get("reason") or "")
@@ -802,7 +817,8 @@ class Snapshot:
         rows = [{"id": k, "text": crit_texts.get(k, k), "n": n, "alone": alone[k]}
                 for k, n in counts.most_common()]
         if no_criterion:
-            label = "No eligible analysis matched a target" if stage == "fulltext" else "Excluded without a specific criterion"
+            label = ("Met every study criterion, but no analysis was selected for any meta-analysis"
+                     if stage == "fulltext" else "Excluded without a specific criterion")
             rows.append({"id": None, "text": label, "n": no_criterion, "alone": 0})
         rows.sort(key=lambda r: -r["n"])
         return rows
@@ -1025,7 +1041,7 @@ class Snapshot:
                 groups = Counter(("selected" if v["judged"] == "include" else "not selected", v["verdict"])
                                  for _, v in rows)
                 for lane in ("selected", "not selected"):
-                    lanes.append({"label": f"Analysis × target, {lane}", "size": population[lane],
+                    lanes.append({"label": f"Analysis × meta-analysis, {lane}", "size": population[lane],
                                   "reviewed": groups[(lane, "agree")] + groups[(lane, "disagree")],
                                   "agree": groups[(lane, "agree")]})
             else:

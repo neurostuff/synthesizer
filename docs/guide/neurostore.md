@@ -10,7 +10,7 @@ Synthesizer can plug NeuroStore into three separate parts of a review:
 | `extraction.neurostore` | Judges extracting coordinates from tables | Yes |
 | `fulltext.sources: [{type: neurostore}]` | Reading full articles during full-text screening and selection | Yes |
 
-The default mode enables all three together with combined mode (`screening.fulltext.select_analyses: true`), letting one judge per study read NeuroStore's structured record and decide both study eligibility and analysis × target selection in a single pass. See [examples/emotion-regulation](../../examples/emotion-regulation/review.yaml) for a full working config.
+The default mode enables all three together with combined mode (`screening.fulltext.select_analyses: true`), letting one judge per study read NeuroStore's structured record and decide both study eligibility and analysis × meta-analysis selection in a single pass. See [examples/emotion-regulation](../../examples/emotion-regulation/review.yaml) for a full working config.
 
 ## Search
 

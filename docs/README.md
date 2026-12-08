@@ -12,7 +12,7 @@ Synthesizer runs a *coordinate-based meta-analysis* inside your coding agent—C
 <div class="syn-showcase" aria-label="Preview of Synthesizer outputs">
   <div class="syn-stage">
     <figure class="syn-slide is-active" aria-hidden="false">
-      <img src="assets/results-overlay.png" alt="Multi-map NiiVue overlay of down-regulation, up-regulation, and maintain targets in emotion regulation" loading="eager">
+      <img src="assets/results-overlay.png" alt="Multi-map NiiVue overlay of down-regulation, up-regulation, and maintain meta-analyses in emotion regulation" loading="eager">
     </figure>
     <figure class="syn-slide" aria-hidden="true">
       <img src="assets/agent-chat.png" alt="Mock conversation with a coding agent planning the emotion regulation meta-analysis" loading="eager">

@@ -30,4 +30,4 @@ Then ask your agent:
 
 - **Extract every paper with judges:** Remove `extraction.neurostore` altogether so judges parse every included study's tables directly.
 - **Restrict publication dates:** Add `search.date_from` and `search.date_to` (`YYYY/MM/DD`) if you're replicating or updating a dated meta-analysis.
-- **Add pain-modulation targets (placebo, expectation):** Add one directional target per modulation contrast and update `selection.instructions`, which currently keeps modulation contrasts out of scope.
+- **Add pain-modulation meta-analyses (placebo, expectation):** Add one directional meta-analysis per modulation contrast and update `selection.instructions`, which currently keeps modulation contrasts out of scope.

@@ -22,8 +22,8 @@ Once the pilot finishes, the agent runs `review_page.py`, which launches a local
 | Report | **Convergence maps** (once fitted), the interactive **Study selection** PRISMA funnel with per-stage exclusion breakdowns, your known studies, automated checks, and the **Method & protocol** accordion | Whether study losses match your expectations; click any stage or exclusion criterion to drill straight into those studies |
 | Abstracts | Known studies, uncertain calls, borderline decisions, excludes, then includes | False exclusions (an abstract exclusion is final, whereas an include still gets reviewed at full text) |
 | Full texts (*Full records* in records mode, or *Records & texts* in hybrid mode) | Known studies, decisions with ungrounded quotes, borderline calls, excludes, includes, then incomplete texts | Exclusions and whether the highlighted quote actually supports the judge's reasoning |
-| Analyses | Known studies, borderline calls, included studies with zero selected analyses, then the rest (analysis × target table) | Eligible studies that silently ended up contributing to no map |
-| Targets | One map at a time: selected analyses, reasons others were left out, clusters, and the studies behind each cluster | Whether each map pools the contrasts you actually intended |
+| Analyses | Known studies, borderline calls, included studies with zero selected analyses, then the rest (analysis × meta-analysis table) | Eligible studies that silently ended up contributing to no map |
+| Meta-analyses | One map at a time: selected analyses, reasons others were left out, clusters, and the studies behind each cluster | Whether each map pools the contrasts you actually intended |
 | Feedback | Agreement rates per group, plus all disagreements and notes grouped by criterion | Concrete criteria edits to make before the full run |
 
 Click **Help** in the top bar on any tab for a quick walkthrough of that view (a short guided tour also opens automatically the first time you visit a view; Abstracts and Full texts share one tour). The top bar also includes **Dark mode**, **Reload**, and—once maps are fitted—**Export HTML**.
@@ -32,15 +32,15 @@ Click **Help** in the top bar on any tab for a quick walkthrough of that view (a
 
 - a study included even though one criterion remained `unclear`;
 - a study excluded on a single criterion while another was `unclear`;
-- an analysis selected for a target despite an `unclear` criterion;
-- an analysis left out of a target even though no criterion actually failed.
+- an analysis selected for a meta-analysis despite an `unclear` criterion;
+- an analysis left out of a meta-analysis even though no criterion actually failed.
 
 ### Verdicts
 
 For each decision you inspect, press **A** (**Agree**) or **D** (**Disagree**). When you disagree, select which criterion the judge misapplied and optionally jot down how the criterion should be worded.
 
 - **Buttons state the outcome you want.** On an excluded study, clicking **Disagree: include** means you think that study should have been included (and on an included study, **Disagree: exclude** means it should be excluded).
-- **Analysis × target cells are faster.** You don't have to pick a criterion for every cell—marking it in or out is enough, and **Agree with all** accepts every cell for a study in one click.
+- **Analysis × meta-analysis cells are faster.** You don't have to pick a criterion for every cell—marking it include or exclude is enough, and **Agree with all** accepts every cell for a study in one click.
 - **Verdicts don't overwrite judge decisions directly.** To keep the review reproducible, only judges make decisions under registered criteria. Your disagreements feed into a protocol amendment instead (see below).
 
 ### Parse flags
@@ -75,8 +75,8 @@ If you didn't need any edits, the full run simply continues under protocol v1 an
 
 When the entire review finishes, the agent offers to open the review page again. You don't have to read hundreds of papers one by one—focus on the high-signal views first:
 
-- **Report → Convergence maps & Study selection:** check the maps right at the top (overlay multiple targets if helpful), then scan the PRISMA-style **Study selection** funnel. Every exclusion criterion shows how many papers it removed, and clicking any criterion drills straight into those studies.
-- **Report → "Worth a look":** surfaces only the automated checks that actually triggered, such as studies likely lost because full text or records were missing, one paper contributing an outsized share of a target's analyses, or brain clusters driven by three or fewer studies.
-- **Targets:** lets you scan the exact contrast names pooled into each map.
+- **Report → Convergence maps & Study selection:** check the maps right at the top (overlay multiple meta-analyses if helpful), then scan the PRISMA-style **Study selection** funnel. Every exclusion criterion shows how many papers it removed, and clicking any criterion drills straight into those studies.
+- **Report → "Worth a look":** surfaces only the automated checks that actually triggered, such as studies likely lost because full text or records were missing, one paper contributing an outsized share of a meta-analysis's analyses, or brain clusters driven by three or fewer studies.
+- **Meta-analyses:** lets you scan the exact contrast names pooled into each map.
 
 Within each group, decisions are shuffled with a fixed seed so reading the first batch gives you an unbiased random sample. When reporting your audit, include the denominators—agreeing with 10 of 10 sampled excludes tells you much less about a pool of 400 than reading 50 does.

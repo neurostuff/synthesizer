@@ -1238,7 +1238,7 @@ const ftSum = ftReasons.reduce((acc, r) => acc + r.n, 0);
 const unmapped = Math.max(0, (ft.include || 0) - inMap);
 const mappedSummary = (D.targets || []).length
   ? (D.targets || []).map((t) => `${humanize(t.name)} (${fmt(t.studies)} ${t.studies === 1 ? 'study' : 'studies'})`).join(' · ')
-  : 'No meta-analysis targets defined.';
+  : 'No meta-analyses defined.';
 
 const prismaStages = [
   {
@@ -1306,7 +1306,7 @@ const range = D.search && (D.search.date_from || D.search.date_to)
 $('method').append(el('p', {},
   `Candidate studies were identified through a ${D.neurostore_search ? 'NeuroStore' : 'PubMed'} search ${range}. ` +
   `Automated judge sessions screened abstracts, then ${D.records_mode ? "NeuroStore's structured study records" : 'full-text articles'}, ` +
-  'against the numbered protocol criteria below, and selected eligible analyses for each meta-analysis target. ' +
+  'against the numbered protocol criteria below, and selected eligible analyses for each meta-analysis. ' +
   'Every decision records its judge model and protocol version.'));
 
 const ESTIMATOR_LABELS = { mkdadensity: 'MKDA density', mkdachi2: 'MKDA chi-squared', ale: 'ALE', kda: 'KDA' };
@@ -1348,7 +1348,7 @@ const sel = $('c-selection');
 if (D.selection && D.selection.global && Object.keys(D.selection.global).length) {
   const glob = el('div', { class: 'crit' });
   critList(glob, D.selection.global);
-  sel.append(el('div', {}, el('div', { class: 'crit-group-title' }, 'Shared across all targets'), glob));
+  sel.append(el('div', {}, el('div', { class: 'crit-group-title' }, 'Global criteria (every meta-analysis)'), glob));
 }
 for (const [name, crit] of Object.entries((D.selection && D.selection.targets) || {})) {
   const box = el('div', { class: 'crit' });
@@ -1550,7 +1550,7 @@ function drawFocusedDetails() {
   const cBody = el('tbody', {});
   if (!nPeaks) {
     cBody.append(el('tr', {}, el('td', { class: 'empty', colspan: '4' },
-      t.corrected ? 'No cluster reaches significance after correction.' : 'No map fitted for this target.')));
+      t.corrected ? 'No cluster reaches significance after correction.' : 'No map fitted for this meta-analysis.')));
   } else {
     for (const c of t.clusters) {
       const row = el('tr', {
@@ -1581,8 +1581,12 @@ function setStatus(text) {
 
 async function startViewer() {
   const probe = document.createElement('canvas');
-  if (!window.niivue || !probe.getContext('webgl2')) {
-    setStatus('The interactive brain viewer requires WebGL 2. The cluster report and contributing studies remain available below.');
+  if (!window.niivue) {
+    setStatus('The brain viewer (NiiVue) could not be loaded from cdn.jsdelivr.net. Open this page in your own browser, online, to see the maps. The clusters and studies below are complete.');
+    return null;
+  }
+  if (!probe.getContext('webgl2')) {
+    setStatus('The brain viewer needs WebGL 2, which this window has turned off. Built-in browser panes and preview windows often do. Open this page in your default browser (Chrome, Firefox, Safari or Edge) to see the maps. The clusters and studies below are complete.');
     return null;
   }
   const nv = new niivue.Niivue({
@@ -1654,7 +1658,7 @@ async function syncOverlays() {
     .filter((x) => x.target && x.data);
 
   if (!toLoad.length) {
-    setStatus(activeIndices.length ? (ui.uncorr ? 'No uncorrected map available for the selected targets.' : 'No fitted map available for the selected targets.') : 'Select at least one map on the right to display it.');
+    setStatus(activeIndices.length ? (ui.uncorr ? 'No uncorrected map available for the selected meta-analyses.' : 'No fitted map available for the selected meta-analyses.') : 'Select at least one map on the right to display it.');
     $('opacity-wrap').hidden = true;
     $('readout').replaceChildren();
     nv.updateGLVolume();
@@ -1818,9 +1822,10 @@ if (viewerStack && mapsPanel && typeof ResizeObserver === 'function') {
 }
 
 syncModeButtons();
-ui.ready = startViewer().then((nv) => { ui.nv = nv; setStatus(''); return nv; })
+// Clear the status only when the viewer started: a null viewer keeps the reason on screen.
+ui.ready = startViewer().then((nv) => { ui.nv = nv; if (nv) setStatus(''); return nv; })
   .catch((e) => {
-    setStatus('The brain viewer could not start: ' + e.message + '. The cluster report and contributing studies remain available below.');
+    setStatus('The brain viewer could not start (' + e.message + '). Open this page in your default browser to see the maps. The clusters and studies below are complete.');
     return null;
   });
 if (D.targets && D.targets.length) {
@@ -1828,7 +1833,7 @@ if (D.targets && D.targets.length) {
   drawFocusedDetails();
   syncOverlays();
 } else {
-  $('maps-list').append(el('p', { class: 'empty' }, 'This review defines no meta-analysis targets.'));
+  $('maps-list').append(el('p', { class: 'empty' }, 'This review defines no meta-analyses.'));
   $('map-details').hidden = true;
   setStatus('No maps defined.');
 }

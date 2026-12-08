@@ -20,7 +20,7 @@ The agent plans your review in up to three short rounds, skipping anything your 
 | 1 | Which model judges should use | Sonnet (`claude-sonnet-5-5`) in Claude Code; in Codex or Gemini CLI, you pick a model |
 | 2 | *(After NeuroStore)* What judges should read | NeuroStore's structured study records |
 | 2 | *(After PubMed)* Where coordinates should come from | NeuroStore where available, with judges extracting the rest |
-| 2 | Scope, populations, and meta-analytic targets | — |
+| 2 | Scope, populations, and meta-analyses | — |
 | 3 | *(Only when reading full articles)* Where articles come from | PubMed Central plus any local folders of papers you have |
 
 **Picking a mode.** [Choosing a mode](../modes.md) compares all four options with benchmark numbers. In brief:
@@ -49,8 +49,8 @@ Everything you didn't specify gets filled into the draft `review.yaml` with sens
 Your `review.yaml` holds separate eligibility rules for each stage:
 
 - `screening.abstract` and `screening.fulltext`, each with `inclusion` and `exclusion` lists;
-- `selection.global`, for contrast-level rules shared across every map;
-- individual target blocks under `selection.targets`.
+- `selection.global`: the **global criteria**, analysis-level rules every meta-analysis applies;
+- `selection.meta_analyses`: one block per meta-analysis, each with its own **local criteria**.
 
 `ledger.py init` numbers each stage independently (`I1, I2, ...` and `E1, E2, ...`), so adding an abstract criterion later won't shift your full-text criterion numbers.
 
@@ -61,15 +61,15 @@ Your `review.yaml` holds separate eligibility rules for each stage:
 - **Keep interpretive guidance in `instructions`, not `inclusion`.** A sentence like *"Either an activation or a deactivation qualifies"* tells the judge how to interpret a criterion—it isn't a true/false property of a paper. If you put it in `inclusion`, judges won't know how to mark it `met`, and it can accidentally block valid studies.
 - **Separate eligibility from missing data.** If a paper meets your scientific criteria and describes whole-brain results, it's eligible even if its coordinate table wasn't extracted. Missing coordinates get tracked as unavailable rather than turning into an exclusion.
 
-## Targets
+## Meta-analyses
 
-Each target in `selection.targets` produces one brain map. A target specifies a `name`, a `description` of what the map represents, and analysis-level `inclusion` and `exclusion` rules. Rules that apply to all maps—like *"whole-brain analysis"* or *"not a conjunction"*—go once in `selection.global`.
+Each meta-analysis in `selection.meta_analyses` produces one brain map. A meta-analysis specifies a `name`, a `description` of what the map represents, and analysis-level `inclusion` and `exclusion` rules. Rules that apply to all maps—like *"whole-brain analysis"* or *"not a conjunction"*—go once in `selection.global`.
 
-- **Test definitions on concrete contrasts.** During planning, the agent gives you one or two example contrasts each target would include plus a near-miss it would leave out. It's much easier to spot a subtle mismatch on concrete examples than in abstract wording.
-- **Settle adjacent paradigms upfront.** If a closely related task shares your design (for instance, action observation alongside motor imagery), decide during planning whether it gets its own target, gets pooled, or stays out of scope. Changing your mind after registration takes an amendment.
-- **Give each contrast direction its own target.** "Patients > controls" and "controls > patients" should be two separate targets—pooling opposite directions into one map is almost never what you want.
+- **Test definitions on concrete contrasts.** During planning, the agent gives you one or two example contrasts each meta-analysis would include plus a near-miss it would leave out. It's much easier to spot a subtle mismatch on concrete examples than in abstract wording.
+- **Settle adjacent paradigms upfront.** If a closely related task shares your design (for instance, action observation alongside motor imagery), decide during planning whether it gets its own meta-analysis, gets pooled, or stays out of scope. Changing your mind after registration takes an amendment.
+- **Give each contrast direction its own meta-analysis.** "Patients > controls" and "controls > patients" should be two separate meta-analyses—pooling opposite directions into one map is almost never what you want.
 
-Browse the [examples](../../examples/) to see complete sets of criteria and targets from real reviews.
+Browse the [examples](../../examples/) to see complete sets of criteria and meta-analyses from real reviews.
 
 ## The search
 

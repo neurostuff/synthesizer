@@ -22,7 +22,7 @@ You can also mix modes. The most common hybrid is reading NeuroStore records fir
 
 ## NeuroStore records (the default)
 
-[NeuroStore](https://neurostore.org) indexes neuroimaging studies with their peak coordinates already extracted and—for most papers—structured metadata for each analysis: contrast name, task, whole-brain vs. ROI scope, participants, and study design. In this default mode, judges read that concise study record instead of the full paper, and in a single combined pass decide both study eligibility and which analyses belong in each target map.
+[NeuroStore](https://neurostore.org) indexes neuroimaging studies with their peak coordinates already extracted and—for most papers—structured metadata for each analysis: contrast name, task, whole-brain vs. ROI scope, participants, and study design. In this default mode, judges read that concise study record instead of the full paper, and in a single combined pass decide both study eligibility and which analyses belong in each meta-analysis map.
 
 ```yaml
 search:
