@@ -575,6 +575,342 @@
   }
 }
 
+/* ---------------------------------------------------------------- Benchmark Visuals (modes.md) */
+
+.syn-bench {
+  margin: 18px 0 22px;
+  padding: 20px 22px;
+  border: 1px solid var(--syn-line);
+  border-radius: 6px;
+  background: var(--syn-bg);
+}
+
+.syn-bench-title {
+  font-family: var(--syn-font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--syn-ink);
+  line-height: 1.3;
+  margin-bottom: 3px;
+}
+
+.syn-bench-sub {
+  font-size: 13.5px;
+  color: var(--syn-ink-2);
+  margin-bottom: 16px;
+  line-height: 1.45;
+}
+
+.syn-bench-grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.35fr) repeat(3, minmax(110px, 1fr));
+  column-gap: 18px;
+  row-gap: 12px;
+  align-items: center;
+}
+
+.syn-bench-colhead {
+  align-self: end;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--syn-ink-3);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--syn-line);
+}
+
+.syn-bench-mode {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--syn-ink);
+  line-height: 1.35;
+}
+
+.syn-bench-mode.is-highlight {
+  font-weight: 600;
+  color: var(--syn-accent);
+}
+
+.syn-bench-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--syn-accent-soft);
+  color: var(--syn-accent);
+  vertical-align: 1px;
+}
+
+.syn-bar-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.syn-bar-val {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--syn-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.syn-bar-val .syn-bar-note {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--syn-ink-3);
+  margin-left: 4px;
+}
+
+.syn-bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--syn-surface);
+  border: 1px solid var(--syn-line);
+  overflow: hidden;
+}
+
+.syn-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--syn-ink-3);
+}
+
+.syn-bar-fill.is-accent {
+  background: var(--syn-accent);
+}
+
+.syn-bar-fill.is-muted {
+  background: color-mix(in srgb, var(--syn-ink-3) 65%, transparent);
+}
+
+.syn-bench-caption {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--syn-line);
+  font-size: 13.5px;
+  color: var(--syn-ink-2);
+  line-height: 1.5;
+}
+
+/* Segmented head-to-head bar for 35 maps */
+.syn-seg-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--syn-line);
+}
+
+.syn-seg-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--syn-ink);
+  margin-bottom: 8px;
+}
+
+.syn-seg-bar {
+  display: flex;
+  height: 26px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid var(--syn-line);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.syn-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  padding: 0 8px;
+}
+
+.syn-seg.is-higher {
+  background: var(--syn-accent);
+  color: #ffffff;
+}
+
+.syn-seg.is-same {
+  background: var(--syn-surface-hover);
+  color: var(--syn-ink);
+}
+
+.syn-seg.is-lower {
+  background: var(--syn-warn-soft);
+  color: var(--syn-warn);
+}
+
+.syn-seg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--syn-ink-2);
+}
+
+.syn-seg-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.syn-seg-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.syn-seg-dot.is-higher { background: var(--syn-accent); }
+.syn-seg-dot.is-same { background: var(--syn-line-strong); }
+.syn-seg-dot.is-lower { background: var(--syn-warn); }
+
+@media (max-width: 720px) {
+  .syn-bench {
+    padding: 16px;
+  }
+  .syn-bench-grid {
+    grid-template-columns: 1fr;
+    row-gap: 10px;
+  }
+  .syn-bench-colhead {
+    display: none;
+  }
+  .syn-bench-mode {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--syn-line);
+  }
+  .syn-bench-mode:first-of-type {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .syn-bar-cell::before {
+    content: attr(data-label);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--syn-ink-3);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+}
+
+/* ---------------------------------------------------------------- Pipeline Flow (how-it-works.md) */
+
+.syn-flow {
+  margin: 18px 0 18px;
+  padding: 20px 24px;
+  border: 1px solid var(--syn-line);
+  border-radius: 6px;
+  background: var(--syn-bg);
+}
+
+.syn-flow-list {
+  list-style: none;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.syn-flow-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  column-gap: 16px;
+  padding-bottom: 16px;
+  margin: 0 !important;
+}
+
+.syn-flow-step:last-child {
+  padding-bottom: 0;
+}
+
+.syn-flow-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 28px;
+  bottom: 0;
+  width: 2px;
+  background: var(--syn-line);
+}
+
+.syn-flow-num {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--syn-surface);
+  color: var(--syn-ink-2);
+  border: 1.5px solid var(--syn-line-strong);
+  margin-top: 1px;
+}
+
+.syn-flow-step.is-judge .syn-flow-num {
+  background: var(--syn-accent-soft);
+  color: var(--syn-accent);
+  border-color: var(--syn-accent);
+}
+
+.syn-flow-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.syn-flow-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--syn-ink);
+  line-height: 1.3;
+}
+
+.syn-flow-role {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  line-height: 1.5;
+  background: var(--syn-surface);
+  color: var(--syn-ink-2);
+  border: 1px solid var(--syn-line);
+}
+
+.syn-flow-step.is-judge .syn-flow-role {
+  background: var(--syn-accent-soft);
+  color: var(--syn-accent);
+  border-color: color-mix(in srgb, var(--syn-accent) 28%, transparent);
+}
+
+.syn-flow-desc {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--syn-ink-2);
+}
+
+@media (max-width: 640px) {
+  .syn-flow {
+    padding: 16px;
+  }
+  .syn-flow-step {
+    column-gap: 12px;
+  }
+}
+
 /* ---------------------------------------------------------------- Reduced Motion */
 
 @media (prefers-reduced-motion: reduce) {

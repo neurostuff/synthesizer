@@ -53,6 +53,6 @@ Then ask your agent:
 
 ## Adapting it for your question
 
-- **Another clinical population or modality:** Swap out the search terms, population criteria, and meta-analysis descriptions while keeping one meta-analysis per direction (patients < controls and patients > controls).
+- **Another clinical population or modality:** Swap out the search terms, population criteria, and meta-analysis descriptions while keeping the same two-direction layout (patients < controls and patients > controls).
 - **Small-volume correction (SVC):** This protocol excludes ROI and SVC analyses. Because NeuroStore records report where the model was fit separately from where inference was performed, your criteria can explicitly rule out SVC.
 - **Control groups:** Right now, both healthy and trauma-exposed controls are accepted together. If you want to separate them, define distinct meta-analyses for each control comparison.
