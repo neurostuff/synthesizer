@@ -161,15 +161,11 @@ The agent works through screening, retrieval, analysis selection, and map genera
 
 ## 7. Explore your brain maps
 
-When the run finishes, the agent creates a **results report** and opens it in your browser. It includes an interactive brain viewer where you can overlay meta-analyses in different colors, expandable tables of peak regions and contributing studies, and a visual breakdown of how many studies passed or were excluded at each stage. A standalone HTML copy, raw statistical maps (`.nii.gz`) and study tables are saved in the review folder (e.g. `emotion_regulation/results/`) for easy sharing.
-
-![The results page](assets/results-report.png)
-
-This emotion regulation run retrieved 1,847 NeuroStore records and included 153 studies; its down-regulation map correlated at r = 0.91 with the published expert meta-analysis ([full breakdown](../examples/emotion-regulation/)).
-
-The final report also includes a **review page** on the completed run, bringing the brain maps and study-selection breakdown together in one place. Clicking any stage or exclusion reason jumps straight to those studies.
+When the run finishes, the agent opens the completed **review page** in your browser, putting your interactive brain maps, peak region tables, and study-selection breakdown together in one place. Click any stage or exclusion reason to inspect those studies, or export a standalone HTML report; raw statistical maps (`.nii.gz`) and study tables are also saved in `emotion_regulation/results/`.
 
 ![The review page's Report tab for a complete run](assets/review-page-overview.png)
+
+This emotion regulation run retrieved 1,847 NeuroStore records and included 153 studies; its down-regulation map correlated at r = 0.91 with the published expert meta-analysis ([full breakdown](../examples/emotion-regulation/)).
 
 
 ## 8. Review and refine
