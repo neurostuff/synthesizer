@@ -183,6 +183,14 @@ analysis, belongs in `instructions`. Examples: "either an activation or a
 deactivation qualifies", "judge the contrast from its own name and caption". As a
 criterion, a line like that can only ever block an include.
 
+The reverse holds too: a rule that keeps a study or analysis in or out ("exclude
+regulation-versus-regulation contrasts") is a criterion, not an instruction. As an
+instruction it has no ID, so no decision states it and the review page cannot show
+which rule removed an analysis. The one exception is a rule that depends on other
+analyses, such as overlapping samples. A judge that leaves out an analysis whose criteria
+all pass must copy the instruction it applied into `instruction`; the ledger rejects
+the decision otherwise.
+
 ## How changes propagate
 
 Every decision stores two hashes, and it stays valid only while both still match:

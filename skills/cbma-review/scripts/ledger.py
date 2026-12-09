@@ -1112,6 +1112,8 @@ def validate_extraction(out: dict, item: dict, rv: Review) -> Tuple[List[str], O
 
 def _instr_flag(rec: dict) -> dict:
     out = {k: True for k in ("excluded_by_instructions", "target_criteria_omitted") if rec.get(k)}
+    if rec.get("excluded_by_instructions") and rec.get("instruction"):
+        out["instruction"] = rec["instruction"]
     if rec.get("evidence"):
         out["evidence"] = rec["evidence"]
         if rec.get("evidence_match"):
@@ -1167,9 +1169,17 @@ def validate_selection(lines: List[dict], item: dict, targets: Dict[str, dict], 
             rec_errs.append(f"{where} {key}: include is true but a criterion failed or an inclusion is unclear")
         if rec.get("include") is False and not (failed or unclear):
             # Review instructions (global or the target's) may exclude an analysis no criterion fails,
-            # e.g. a subgroup overlapping another analysis's sample. Accept it, flagged, only when some apply.
-            if instructions or targets[key[1]].get("instructions"):
-                rec = dict(rec, excluded_by_instructions=True)
+            # e.g. a subgroup overlapping another analysis's sample. Accept it, flagged, only when the
+            # judge copies the instruction it applied: without that, any instruction in the review
+            # let a judge exclude a fully eligible analysis on a doubt no rule covers.
+            applicable = " ".join(x for x in (instructions, targets[key[1]].get("instructions")) if x)
+            quoted = rec.get("instruction")
+            if isinstance(quoted, str) and len(quoted.split()) >= 3 and applicable \
+                    and norm_text(quoted).strip(" .,;:") in norm_text(applicable):
+                rec = dict(rec, excluded_by_instructions=True, instruction=quoted.strip())
+            elif applicable:
+                rec_errs.append(f"{where} {key}: include is false but every criterion passed; record which one "
+                                "fails, or copy the review instruction that excludes it into `instruction`")
             else:
                 rec_errs.append(f"{where} {key}: include is false but every criterion passed; record which one fails")
         ev = rec.get("evidence")

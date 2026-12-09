@@ -17,7 +17,7 @@ The agent plans your review in up to three short rounds, skipping anything your 
 | Round | What the agent asks | Default recommendation |
 |---|---|---|
 | 1 | Where to search for studies | NeuroStore |
-| 1 | Which model judges should use | Sonnet (`claude-sonnet-5-5`) in Claude; in Codex or Gemini, you pick a model |
+| 1 | Which model judges should use | Sonnet (`claude-sonnet-5-5`) in Claude; `gpt-6-luna` in Codex; in Gemini, you pick a model |
 | 2 | *(After NeuroStore)* What judges should read | NeuroStore's structured study records |
 | 2 | *(After PubMed)* Where coordinates should come from | NeuroStore where available, with judges extracting the rest |
 | 2 | Scope, populations, and meta-analyses to run | — |
@@ -35,11 +35,12 @@ Anything you didn't specify gets filled in with sensible defaults—all publicat
 
 Your protocol holds separate eligibility rules for each stage—abstract screening, full-text screening, contrast rules shared across all maps, and rules specific to each individual meta-analysis. Criteria are numbered independently per stage (`I1, I2, ...` and `E1, E2, ...`), so adding an abstract rule later won't renumber your full-text rules.
 
-**Write criteria as clear yes/no statements.** Every inclusion criterion must be satisfied for a paper or analysis to pass. Keep three practical habits in mind:
+**Write criteria as clear yes/no statements.** Every inclusion criterion must be satisfied for a paper or analysis to pass. Keep four practical habits in mind:
 
 - **Keep abstract screening lenient.** Abstracts leave out plenty of methodological details. Stick to broad filters an abstract can reasonably show (human sample, task paradigm, neuroimaging modality) and save finer rules for full text.
 - **Put strict eligibility rules in full text.** That's where sample age, diagnostic rules, task design, and whole-brain stereotaxic coordinates belong.
 - **Keep clarifications out of inclusion rules.** Notes like *"Either an activation or a deactivation qualifies"* explain how to interpret a rule rather than testing a yes/no property—ask the agent to put those in stage instructions instead.
+- **Make every in-or-out rule a numbered criterion.** A rule like *"exclude regulation-versus-regulation contrasts"* belongs in the criteria, not in instructions, so every decision states it and the review page shows which rule removed an analysis.
 
 ## Meta-analyses
 

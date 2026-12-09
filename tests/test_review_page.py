@@ -140,7 +140,7 @@ def test_the_overview_knows_a_pilot_and_groups_decisions_into_lanes(review):
     ov = snap.overview()
     assert ov["pilot"] and ov["judged"] == {"abstract": 20, "fulltext": 4, "selection": 2} and ov["records"] == 30
     lanes = {s: {ln["id"]: ln["size"] for ln in ov["lanes"][s]} for s in ov["lanes"]}
-    assert lanes["abstract"] == {"known": 0, "uncertain": 2, "close": 0, "excluded": 14, "included": 4}
+    assert lanes["abstract"] == {"known": 0, "check": 0, "uncertain": 2, "close": 0, "excluded": 14, "included": 4}
     assert lanes["fulltext"] == {"known": 0, "check": 1, "close": 0, "excluded": 0, "included": 2, "incomplete": 1}
     assert lanes["selection"] == {"known": 0, "close": 0, "none_selected": 1, "selected": 1}
     assert ov["in_map"] == 1 and ov["in_no_map"] == 1 and ov["known"] == [] and ov["checks"] == []
@@ -149,6 +149,21 @@ def test_the_overview_knows_a_pilot_and_groups_decisions_into_lanes(review):
     # Uncertain first, then excluded, then included; an incomplete text names no deciding criterion.
     assert [it["lane"] for it in snap.items("abstract")][:3] == ["uncertain", "uncertain", "excluded"]
     assert [it for it in snap.items("fulltext") if it["decision"] == "incomplete"][0]["deciding"] == []
+
+
+def test_an_uncertain_abstract_with_no_unclear_criterion_needs_a_look(review):
+    """Uncertain means an inclusion criterion was left unclear. A judge that doubts something outside
+    the abstract criteria leaves nothing to point to, so the page says so and puts it first."""
+    path = review / "decisions" / "abstract.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    target = next(r for r in rows if r["decision"] == "uncertain")
+    target["criteria"] = {k: "met" if k.startswith("I") else "not_met" for k in target["criteria"]}
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    items = {it["pmid"]: it for it in page.Snapshot(review).items("abstract")}
+    it = items[target["pmid"]]
+    assert it["outside"] and it["lane"] == "check" and it["deciding"] == []
+    assert sum(x["lane"] == "uncertain" for x in items.values()) == 1
+    assert not any(x["outside"] for x in items.values() if x["pmid"] != target["pmid"])
 
 
 def test_each_lane_is_in_a_seeded_random_order(review):

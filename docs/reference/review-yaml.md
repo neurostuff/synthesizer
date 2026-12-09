@@ -33,7 +33,7 @@ This page gives you a quick map of the structure. For every key and default valu
 
 Because numbering is independent per stage, adding an abstract criterion won't renumber your full-text rules.
 
-**Criteria vs. instructions:** A criterion should be a yes/no statement about a study or analysis so the judge can score it `met`, `not_met`, or `unclear`. Guidance on *how* to interpret rules—like *"Either an activation or a deactivation qualifies"*—belongs in `instructions`. Putting interpretive guidance under `inclusion` can block valid includes.
+**Criteria vs. instructions:** A criterion should be a yes/no statement about a study or analysis so the judge can score it `met`, `not_met`, or `unclear`. Guidance on *how* to interpret rules—like *"Either an activation or a deactivation qualifies"*—belongs in `instructions`. Putting interpretive guidance under `inclusion` can block valid includes. The reverse also holds: a rule that keeps analyses in or out (*"exclude regulation-versus-regulation contrasts"*) is a criterion, so every decision states it. A judge that leaves out an analysis whose criteria all pass must quote the instruction it applied, or the ledger rejects the decision and the study is judged again.
 
 ## The modes, in keys
 

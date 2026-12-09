@@ -53,9 +53,8 @@ selection:
       - Conjunction analysis
       - Correlation with pain ratings or another covariate
       - Functional connectivity (psychophysiological interaction or seed-based)
-  instructions: >
-    Placebo, expectation, attention and drug effects on pain are modulations of pain, not
-    the response to it: contrasts between two painful conditions belong to no meta-analysis.
+      - A contrast between two painful conditions (for example placebo, expectation, attention
+        or drug effects on pain), which tests a modulation of pain, not the response to it
   meta_analyses:
     - name: heat_pain_gt_control
       description: Painful heat greater than rest or non-painful warmth

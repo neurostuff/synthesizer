@@ -7,7 +7,7 @@ This example runs a clinical, structural neuroimaging meta-analysis: voxel-based
 
 Like the emotion regulation example, this is a real review planned by a first-time user and benchmarked against NeuroMetaBench's expert meta-analysis. It illustrates how the default NeuroStore records mode handles structural between-group contrasts—and because the search returns just 78 records, it's also the fastest benchmark example to try as a first run.
 
-**Mode:** NeuroStore records with combined screening and selection (default; see [Choosing a mode](../../docs/modes.md)).
+**Mode:** NeuroStore records (default; see [Choosing a mode](../../docs/modes.md)), with analysis selection as its own stage after full-text screening, as in the benchmarked run.
 
 Note that `search.date_to` stops at 2020 to match the published benchmark meta-analysis—delete that line if you want an up-to-date review.
 

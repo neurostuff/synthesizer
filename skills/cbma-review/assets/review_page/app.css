@@ -1222,8 +1222,9 @@ td.quick .btn + .btn { margin-left: 6px; }
   }
 }
 
-/* A combined-mode study screened in by the judge but excluded for having no analysis selected. */
-.no-analysis {
+/* A note under the judge's decision when it needs explaining: no qualifying analysis, or an
+   uncertain abstract with no unclear criterion. */
+.judge-note {
   margin: 10px 0;
   padding: 10px 12px;
   border-left: 3px solid var(--warn);
@@ -1232,4 +1233,4 @@ td.quick .btn + .btn { margin-left: 6px; }
   font-size: var(--text-sm);
   line-height: 1.5;
 }
-.no-analysis strong { color: var(--warn); }
+.judge-note strong { color: var(--warn); }

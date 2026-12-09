@@ -36,8 +36,13 @@ For each analysis and each target:
 
 1. **Apply the global criteria first.** If a global exclusion is `met` or a global
    inclusion is `not_met`, set `include: false`.
-2. **Otherwise apply the target's criteria.** Set `include: true` only when every
-   target inclusion is `met` and no target exclusion is `met`.
+2. **Otherwise apply the target's criteria.** The decision follows from the states:
+   `include: true` when every target inclusion is `met` and no target exclusion is
+   `met`, and `include: false` otherwise. An analysis whose criteria all pass is
+   included. The one exception is a review instruction that excludes it (for example,
+   a subgroup whose sample overlaps another analysis): then copy that instruction's
+   words into `instruction`. A doubt that no criterion or instruction covers is not a
+   reason to exclude; if it belongs to a criterion, mark that criterion.
 3. **Fill `criteria`.** Give every global ID and every ID of that target a state:
    `met`, `not_met` or `unclear`. An `unclear` inclusion means `include: false`,
    and the reason must say what was missing.
@@ -78,6 +83,9 @@ For each analysis and each target:
 
 <!-- file-io-end -->- **`analysis_id` and `target`:** copy them exactly from the batch.
 - **`reason`:** at most 80 words, naming the deciding IDs.
+- **`instruction`:** only when you exclude an analysis whose criteria all pass: the
+  words of the review instruction that excludes it, copied exactly. The ledger rejects
+  such an exclusion without them.
 - **`evidence`:** optional brief verbatim quote (≤20 words) from the paper or table
   notes, once per analysis in compact mode.
 <!-- file-io-start -->- **Complete studies only:** the ledger accepts a study only when all of its pairs
