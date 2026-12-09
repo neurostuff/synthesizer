@@ -98,7 +98,7 @@ Open the folder where you want to keep your reviews:
     - **Antigravity or Cursor:** open your reviews folder as your workspace.
     - **Gemini CLI:** run `gemini` from inside your reviews folder.
 
-Then simply describe the meta-analysis you want to run in plain language:
+Then describe the meta-analysis you want to run in plain language—mentioning the `cbma-review` skill explicitly so the agent loads Synthesizer's workflow:
 
 ```text
 Use the cbma-review skill to plan a meta-analysis of emotion regulation
