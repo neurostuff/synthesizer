@@ -192,7 +192,7 @@ the pipeline.
        so it depends on how much full text the user can get. Always offer it; never hide
        it.
    - **The judges' model.** Recommend `claude-sonnet-5-5` for every stage in Claude Code
-     (`run_stage.py`'s default).
+     and `gpt-6-luna` in Codex (`run_stage.py`'s defaults).
      - **Never default to your own model.** A judge reads one batch and returns one JSON
        response; a larger model mostly adds cost.
      - **Record it in `review.yaml` under `judges: {harness, model}`.** It is registered
@@ -332,8 +332,10 @@ A pilot runs every stage on a small sample, then reviews the decisions with the 
    ```
 
    - **Run it in the background.** It serves one page on this machine, opens it in the
-     user's browser, and prints one JSON line. Then tell the user the page is open, and
-     wait: do not ask about decisions in chat meanwhile.
+     user's browser, and prints one JSON line. Then tell the user the page is open, ask
+     them to click **"Finish review"** and reply **`finished`** here when they're done
+     (not every harness—Codex in particular—wakes the agent automatically when a
+     background process exits), and wait: do not ask about decisions in chat meanwhile.
    - **If `opened_browser` is false,** no browser could be opened from here. Give the
      user the `open_this` link, or open it in your harness's own browser pane.
    - **What the user does there.** They read each decision with its evidence: the full
@@ -341,11 +343,13 @@ A pilot runs every stage on a small sample, then reviews the decisions with the 
      meta-analysis collects. They mark agree or disagree, name the criterion that was
      misapplied, and can note what a criterion should say. See "The review page" below.
    - **A verdict never changes a decision.**
-   - **When the user clicks "Finish review",** the process exits and prints the findings
-     as JSON: agreement per stage and group, and the disagreements and notes by
-     criterion. They are also in `REVIEW/pilot/findings.md`. The page closes its tab where
-     the browser allows; otherwise it asks the user to. In your first message after, tell the
-     user the page is done and its tab can be closed.
+   - **When the user clicks "Finish review" (or replies `finished`),** the process exits
+     and prints the findings as JSON and writes `REVIEW/pilot/findings.md` (if your
+     harness did not deliver the background output automatically, read
+     `REVIEW/pilot/findings.md` or run `pilot.py summary REVIEW`). The page closes its
+     tab where the browser allows; otherwise it asks the user to. In your first message
+     after, tell the user the page is done and its tab can be closed, then immediately
+     assess their feedback (steps 3–5 below).
    - **Verdicts name the decision they stand for:** "Disagree — include" means the user
      thinks the study should have been included. An analysis × meta-analysis disagreement may
      come without a criterion: in or out says it, and `findings.md` gives the decision the
@@ -519,8 +523,8 @@ from `install.sh` or via the installed Claude plugin), give each judged stage to
 > Run the `<stage>` stage. REVIEW=`<abs path>` SKILLS=`<abs path>` PYTHON=`<python>`
 > AGENT=`<harness>/<model id>`. [Batch size `<n>`.] [Pilot: `--limit <N> --random`.]
 
-`<model id>` is the judges' model chosen in planning: `claude-sonnet-5-5` unless the
-user chose another. It is never your own model by default.
+`<model id>` is the judges' model chosen in planning: `claude-sonnet-5-5` in Claude Code
+or `gpt-6-luna` in Codex unless the user chose another. It is never your own model by default.
 
 The runner runs the script, audits the stage, and returns a short report, so your
 context grows by one report per stage.

@@ -371,6 +371,18 @@ def test_the_codex_harness_judges_with_one_tool_free_exec_turn(tmp_path, capsys,
     assert (rv / "work" / "abstract" / "codex_runner" / "state.json").exists()
 
 
+def test_the_codex_harness_defaults_to_gpt_6_luna_when_model_is_omitted(tmp_path, capsys, monkeypatch):
+    ws, rv, fake = codex_workspace(tmp_path)
+    monkeypatch.chdir(ws)
+    code = run_stage.main([str(rv), "--stage", "abstract", "--size", "3",
+                           "--harness", "codex", "--cli", f"{sys.executable} {fake}"])
+    summary = json.loads(capsys.readouterr().out)
+    assert code == 0 and summary["done"] and summary["accepted"] == 3
+    assert summary["agent"] == "codex-cli/gpt-6-luna/effort-low/single-response-v3"
+    calls = [json.loads(line) for line in open(f"{fake}.calls")]
+    assert calls and calls[0]["argv"][:3] == ["exec", "-m", "gpt-6-luna"]
+
+
 def test_a_codex_judge_that_uses_a_tool_saves_nothing(tmp_path, capsys, monkeypatch):
     """The answer is discarded, not ingested, when the event stream shows any tool use."""
     ws, rv, fake = codex_workspace(tmp_path)

@@ -87,7 +87,9 @@ MAX_TABLE_ROWS = 80
 
 KNOWN_LANE = ("known", "Studies you named", "You said these belong in the review. Check what the judges did with them.")
 LANES = {
-    "abstract": [KNOWN_LANE, ("uncertain", "Uncertain (passes to the next stage)", "The abstract did not settle a criterion, so the study goes on to be judged on its full record or text. These show where a criterion is ambiguous."),
+    "abstract": [KNOWN_LANE, ("check", "Needs a look", "Uncertain, though no inclusion criterion is unclear: the judge's "
+                              "doubt is about something outside the abstract criteria. Its reason says what."),
+                 ("uncertain", "Uncertain (passes to the next stage)", "The abstract did not settle a criterion, so the study goes on to be judged on its full record or text. These show where a criterion is ambiguous."),
                  ("close", "Borderline", "Excluded on a single criterion, with another left unclear: "
                   "reading that one the other way could have kept the study."),
                  ("excluded", "Excluded", "Final at this stage: check for studies that belong."),
@@ -294,8 +296,12 @@ class Snapshot:
                     it["close"] = unclear(r.get("criteria"))
                 if stage == "abstract":
                     it["abstract"] = self.rv.records.get(pmid, {}).get("abstract") or ""
-                    it["lane"] = "uncertain" if r["decision"] == "uncertain" else "close" if it["close"] else \
-                        ("excluded" if excluded else "included")
+                    # Uncertain should mean an inclusion criterion was left unclear. Without one, the
+                    # judge doubted something the abstract criteria do not cover (often a later
+                    # stage's criterion, or the objective): there is no criterion to point to.
+                    it["outside"] = shown == "uncertain" and not unclear_inclusion(r.get("criteria"))
+                    it["lane"] = "check" if it["outside"] else "uncertain" if shown == "uncertain" else \
+                        "close" if it["close"] else ("excluded" if excluded else "included")
                 else:
                     it["evidence"] = [e for e in r.get("evidence") or [] if isinstance(e, dict)]
                     it["source"] = self.rv.fulltext_index.get(pmid, {}).get("source")

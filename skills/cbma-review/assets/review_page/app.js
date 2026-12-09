@@ -1135,7 +1135,7 @@ function sideItem(stage, it, ui) {
       + (it.close ? ` · ${fmt(it.close)} borderline` : '') + (it.reviewed && !reviewed(stage, it) ? ' · partly reviewed' : '');
   } else {
     if (it.verdict) { mark = it.verdict.verdict === 'agree' ? '✓' : '✗'; cls = it.verdict.verdict; }
-    meta = it.decision + (it.no_analysis ? ' · no analysis selected' : '') + (it.deciding.length ? ' · ' + it.deciding.join(', ') : '')
+    meta = it.decision + (it.no_analysis ? ' · no analysis selected' : '') + (it.outside ? ' · no criterion unclear' : '') + (it.deciding.length ? ' · ' + it.deciding.join(', ') : '')
       + (it.close.length ? ' · unclear ' + it.close.join(', ') : '');
   }
   return h('button', { class: 'item', 'aria-current': String(it.pmid === ui.cur), onclick: () => { ui.cur = it.pmid; ui.cell = null; render(); } },
@@ -1156,9 +1156,12 @@ async function paneScreening(pane, stage, it) {
     h('p', { class: 'reason' }, it.reason),
     it.close.length ? h('p', { class: 'small unsure', title: BORDERLINE }, 'Borderline: the judge left ', it.close.map((c) => [critChip(c, texts(c)), ' ']),
       'unclear. Reading it the other way would change the decision.') : null,
+    it.outside ? h('div', { class: 'judge-note' },
+      h('strong', {}, 'Uncertain, though no inclusion criterion is unclear. '),
+      "The judge's doubt is about something outside the abstract criteria (see its reason below).") : null,
     // Combined mode: the judge screened it in, but the study was then excluded because none of its
     // analyses was selected. Say so here, where it otherwise looks like it should have passed.
-    it.no_analysis ? h('div', { class: 'no-analysis' },
+    it.no_analysis ? h('div', { class: 'judge-note' },
       h('strong', {}, 'Excluded at analysis selection: no qualifying analysis. '),
       'The study meets the study criteria, but none of its analyses was selected for any meta-analysis. ',
       'Your verdict here is on the study criteria only. ',

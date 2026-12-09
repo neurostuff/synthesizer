@@ -198,10 +198,13 @@ def take_lock(work: Path, stage: str) -> Tuple[Path, Optional[dict]]:
     raise StageBusy(stale)                                  # unreachable: the loop returns or raises
 
 
-# The judges' default model in Claude Code: a judge reads one batch and returns one JSON
-# response, and Sonnet does that well at a fraction of Opus's cost. The orchestrator's own model
-# is never the default: the emotion regulation pilot ran every judge on Opus, unasked.
+# The judges' default models: a judge reads one batch and returns one JSON response, and a
+# fast mid-sized model does that well at a fraction of a frontier model's cost. The
+# orchestrator's own model is never the default: the emotion regulation pilot ran every judge
+# on Opus, unasked.
 DEFAULT_CLAUDE_JUDGE = "claude-sonnet-5-5"
+DEFAULT_CODEX_JUDGE = "gpt-6-luna"
+DEFAULT_JUDGE = {"claude": DEFAULT_CLAUDE_JUDGE, "codex": DEFAULT_CODEX_JUDGE}
 
 
 def main(argv=None) -> int:
@@ -209,7 +212,8 @@ def main(argv=None) -> int:
     ap.add_argument("review_dir", type=Path)
     ap.add_argument("--stage", choices=list(JUDGE), required=True)
     ap.add_argument("--model", help="the judges' model id, recorded with every decision (default: review.yaml "
-                                    f"judges.model, or {DEFAULT_CLAUDE_JUDGE} for claude; required for codex and gemini)")
+                                    f"judges.model, or {DEFAULT_CLAUDE_JUDGE} for claude, "
+                                    f"{DEFAULT_CODEX_JUDGE} for codex; required for gemini)")
     ap.add_argument("--size", type=int)
     ap.add_argument("--limit", type=int, help="batch at most this many items in the first round (pilots)")
     ap.add_argument("--random", action="store_true",
@@ -252,11 +256,9 @@ def main(argv=None) -> int:
         print(json.dumps({"ledger_error": f"review.yaml registers judges.model={reg_model!r}, not {args.model!r}; "
                                           "amend the protocol to change judge model"}))
         return 1
-    args.model = args.model or reg_model
+    args.model = args.model or reg_model or DEFAULT_JUDGE.get(args.harness)
     if not args.model:
-        if args.harness != "claude":
-            ap.error(f"--model is required with --harness {args.harness} (or set judges.model in review.yaml)")
-        args.model = DEFAULT_CLAUDE_JUDGE
+        ap.error(f"--model is required with --harness {args.harness} (or set judges.model in review.yaml)")
     if not args.cli:
         resolved = ledger.find_cli(args.harness)
         args.cli = shlex.quote(resolved) if resolved else args.harness

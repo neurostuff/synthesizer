@@ -17,7 +17,7 @@ The agent plans your review in up to three short rounds, skipping anything your 
 | Round | What the agent asks | Default recommendation |
 |---|---|---|
 | 1 | Where to search for studies | NeuroStore |
-| 1 | Which model judges should use | Sonnet (`claude-sonnet-5-5`) in Claude; in Codex or Gemini, you pick a model |
+| 1 | Which model judges should use | Sonnet (`claude-sonnet-5-5`) in Claude; `gpt-6-luna` in Codex; in Gemini, you pick a model |
 | 2 | *(After NeuroStore)* What judges should read | NeuroStore's structured study records |
 | 2 | *(After PubMed)* Where coordinates should come from | NeuroStore where available, with judges extracting the rest |
 | 2 | Scope, populations, and meta-analyses to run | — |
