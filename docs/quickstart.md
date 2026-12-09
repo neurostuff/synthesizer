@@ -98,9 +98,6 @@ Open the folder where you want to keep your reviews:
     - **Antigravity or Cursor:** open your reviews folder as your workspace.
     - **Gemini CLI:** run `gemini` from inside your reviews folder.
 
-!!! tip "Desktop apps: having the CLI too makes judging faster"
-    If you also have the `claude`, `codex`, or `gemini` CLI installed and signed in, Synthesizer uses it automatically for fast, low-token headless judge batches. Without it, the agent offers to help you sign in, or runs the judges with your desktop app's built-in subagents.
-
 Then simply describe the meta-analysis you want to run in plain language:
 
 ```text
