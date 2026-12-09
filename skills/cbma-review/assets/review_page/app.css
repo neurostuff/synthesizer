@@ -1180,7 +1180,7 @@ td.quick .btn + .btn { margin-left: 6px; }
 .cell .v { font-size: var(--text-sm); }
 
 .parse select { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); font-size: var(--text-sm); }
-.parse textarea { width: 100%; min-height: 56px; margin: 8px 0; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px; background: var(--bg); font-size: var(--text-sm); }
+.parse textarea, .general textarea { width: 100%; min-height: 56px; margin: 8px 0; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px; background: var(--bg); font-size: var(--text-sm); }
 .parse .ticks { margin: 8px 0; display: grid; gap: 4px; }
 .parse label { display: inline-flex; gap: 6px; align-items: baseline; }
 

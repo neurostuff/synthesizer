@@ -8,6 +8,9 @@ const S = {
 };
 const VIEWS = [['overview', 'Report'], ['abstract', 'Abstracts'], ['fulltext', 'Full texts'],
                ['selection', 'Analyses'], ['targets', 'Meta-analyses'], ['findings', 'Feedback']];
+// The by-meta-analysis view repeats the Analyses tab's decisions, so it is not a tab of its own: it
+// opens from the Report's meta-analysis table and its maps.
+const NAV = VIEWS.filter(([id]) => id !== 'targets');
 const LAYER_PALETTE = [
   { cmap: 'warm', neg: 'winter', hex: '#f59e0b' },
   { cmap: 'winter', neg: 'warm', hex: '#0ea5e9' },
@@ -185,7 +188,9 @@ function verdictBar({ existing, criteria, texts, deciding, onSave, agreeLabel, o
         : h('span', { class: 'muted' }, 'Was the judge right?');
       set(box, h('div', { class: 'row' }, said, h('span', { class: 'spacer' }),
         h('button', { class: 'btn good', title: outcome ? `The judge was right: ${outcome.agree.toLowerCase()}` : null, onclick: () => save('agree') }, agreeText, h('kbd', {}, 'A')),
-        h('button', { class: 'btn bad', title: outcome ? `The judge was wrong: it should be ${outcome.disagree.toLowerCase()}` : null, onclick: disagree }, disagreeText, h('kbd', {}, 'D'))));
+        h('button', { class: 'btn bad', title: outcome ? `The judge was wrong: it should be ${outcome.disagree.toLowerCase()}` : null, onclick: disagree }, disagreeText, h('kbd', {}, 'D'))),
+        // A verdict is easily read as changing the decision (the Dec 9 testers did): it does not.
+        existing ? h('div', { class: 'tiny muted' }, 'Saved as feedback. It changes no decision: when you finish, the agent proposes criteria edits from your verdicts for you to approve.') : null);
     } else {
       const note = h('textarea', { placeholder: 'What should it have decided, and why? (optional if you picked a criterion)' });
       note.value = state.note;
@@ -245,7 +250,7 @@ function renderTop() {
           h('button', { class: 'btn', title: 'How this view works', 'aria-label': 'How this view works', onclick: () => tour(S.view, true) }, 'Help'),
           themeToggle(),
           h('button', { class: 'btn', title: 'Read the decisions again, after the judges have run', onclick: reload }, 'Reload'))),
-      h('nav', {}, VIEWS.map(([id, label]) =>
+      h('nav', {}, NAV.map(([id, label]) =>
         h('button', { 'aria-current': S.view === id ? 'page' : null, onclick: () => go(id) }, viewLabel(id, label))))));
 }
 
@@ -505,7 +510,7 @@ function viewOverview(main) {
         nextDone ? 'Continue auditing decisions ›' : 'Audit decisions & give feedback ›')),
     h('p', { class: 'section-sub' }, nextDone
       ? 'Click Continue auditing decisions to pick up where you left off.'
-      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time; your notes shape the next version of the criteria.'),
+      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time. Your verdicts change no decision: when you finish, the agent proposes criteria edits from them, and nothing changes until you approve one.'),
     prisma,
     rec ? h('p', { class: 'prisma-note' },
       `${plural(rec.judged_from_record, 'study was', 'studies were')} judged from NeuroStore's study record rather than the full article` +
@@ -1511,16 +1516,19 @@ async function viewTargets(main) {
 async function viewFindings(main) {
   const d = await api('findings');
   const page = h('div', { class: 'page' });
-  const total = Object.entries(d.stages).reduce((n, [k, s]) => n + (k === 'parse_flags' ? s.length : s.reviewed), 0);
+  // d.stages holds each stage's findings, plus parse_flags and general_feedback.
+  const stages = Object.entries(d.stages).filter(([k]) => k in STAGE_NAME);
+  const total = stages.reduce((n, [, s]) => n + s.reviewed, 0) + (d.stages.parse_flags || []).length;
   add(page, h('div', { class: 'card' }, h('h2', {}, 'Your audit feedback'),
     h('p', {}, total ? 'Your disagreements are grouped by the criterion you named, because a criterion is what an amendment can change. Your verdicts never change a decision themselves.'
       : 'You have not reviewed any decision yet. Select Audit decisions & give feedback on the Report tab, or open Abstracts, Full records, or Analyses above.'),
+    generalFeedback(d.stages.general_feedback),
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: finish }, 'Finish review'),
       h('button', { class: 'btn', onclick: () => copy(d.markdown) }, 'Copy the summary'),
       h('span', { class: 'tiny', id: 'copied' }, ''))));
-  for (const [stage, s] of Object.entries(d.stages)) {
-    if (stage === 'parse_flags' || (!s.reviewed && !s.criteria.length)) continue;
+  for (const [stage, s] of stages) {
+    if (!s.reviewed && !s.criteria.length) continue;
     const card = h('div', { class: 'card' }, h('h2', {}, STAGE_NAME[stage][0].toUpperCase() + STAGE_NAME[stage].slice(1)),
       h('table', { class: 'plain' }, h('tr', {}, h('th', {}, 'Group'), h('th', { class: 'num' }, 'Decisions'), h('th', { class: 'num' }, 'Reviewed'), h('th', { class: 'num' }, 'Agreed')),
         s.lanes.filter((l) => l.size).map((l) => h('tr', {}, h('td', {}, l.label), h('td', { class: 'num' }, l.size), h('td', { class: 'num' }, l.reviewed),
@@ -1638,14 +1646,35 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); $('#copied').textContent = 'Copied.'; }
   catch (e) { banner('Copying is blocked here. The same summary is written to pilot/findings.md when you finish.'); }
 }
+// General feedback: what no single decision or criterion carries. Saved when the box loses focus
+// and again on Finish review, so nothing typed is lost.
+function generalFeedback(saved) {
+  const area = h('textarea', { rows: 3, placeholder: 'Anything not tied to one decision or criterion, for example “the population rule feels too strict overall” or “maintain should also take passive viewing”.' });
+  area.value = saved || '';
+  const status = h('span', { class: 'tiny' }, '');
+  let last = area.value;
+  S.saveGeneral = async () => {
+    if (area.value === last) return;
+    await api('general', { note: area.value });
+    last = area.value;
+    status.textContent = 'Saved.';
+  };
+  area.addEventListener('blur', () => S.saveGeneral().catch((e) => banner(e.message)));
+  return h('div', { class: 'section general' },
+    h('h4', {}, 'General feedback (optional)'),
+    h('p', { class: 'tiny muted' }, 'The agent reads it with your verdicts and turns it into proposed criteria edits.'),
+    area, status);
+}
+
 async function finish() {
   try {
+    if (S.view === 'findings' && S.saveGeneral) await S.saveGeneral();
     const d = await api('done', {});
     S.keys = {};
     set($('#top'), h('div', { class: 'top-row' }, h('h1', {}, humanize(S.ov.name))));
     set($('#main'), h('div', { class: 'empty done' }, h('h2', {}, 'Review finished. You can close this tab.'),
       h('p', {}, 'Your verdicts and notes are saved, and the summary is in:'), h('p', { class: 'small' }, d.findings),
-      h('p', {}, 'Go back to the agent. It has your findings and will propose criteria edits from them, or continue the run if you had none.'),
+      h('p', {}, 'Go back to the agent. Nothing has changed yet: it has your findings and will propose criteria edits from them for you to approve, or continue the run if you had none.'),
       h('button', { class: 'btn primary', onclick: () => { window.close(); banner('Your browser keeps tabs it did not open itself: close this one with its ×.'); } }, 'Close this tab')));
     // Closes the tab when the browser allows a page to; most keep a tab the user opened.
     window.close();
@@ -1665,7 +1694,7 @@ const SCREENING_TOUR = [
 ];
 const TOURS = {
   overview: [
-    ['.prisma', 'Study selection & interactive audit', 'Each row tracks studies through the review, with the reasons they were excluded. To begin, click Audit decisions & give feedback. Later, a row or an exclusion criterion opens just its studies.'],
+    ['.prisma', 'Study selection & interactive audit', 'Each row tracks studies through the review, with the reasons they were excluded. To begin, click Audit decisions & give feedback. Later, a row or an exclusion criterion opens just its studies. Your verdicts are feedback: they change no decision until you approve the criteria edits the agent proposes from them.'],
     ['#maps-section', 'Convergence maps', 'Use the checkboxes on the right to overlay multiple maps in distinct colors, or open the Cluster report and Contributing studies accordions below.'],
   ],
   abstract: SCREENING_TOUR,
@@ -1681,7 +1710,7 @@ const TOURS = {
     ['.matrix.picked', 'Read down the list', 'Every analysis the meta-analysis collected, with the judge’s reason. Select one that does not belong and disagree: it should be excluded.'],
   ],
   findings: [
-    ['.card', 'Your audit feedback', 'Your study-level disagreements, grouped by the criterion you named. Finish the review to hand them back to the agent for the next protocol version.'],
+    ['.card', 'Your audit feedback', 'Your study-level disagreements, grouped by the criterion you named, and a box for general feedback. Finish the review to hand them back to the agent, which proposes criteria edits from them.'],
   ],
 };
 const tourKey = (view) => (view === 'abstract' || view === 'fulltext' ? 'screening' : view);

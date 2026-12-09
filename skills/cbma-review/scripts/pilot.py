@@ -7,6 +7,7 @@
     python pilot.py flag-parse   REVIEW --pmid PMID --issue merged|split|contrast|missing|coordinates|features|other
                                         [--analysis ID ...] [--note "..."]     (--issue none withdraws)
     python pilot.py parse-report REVIEW     # every flag, for NeuroStore or for the record
+    python pilot.py general REVIEW --note "..."     # general feedback (an empty note clears it)
 
 The review page (review_page.py) is the usual way to do this: the user reads and judges the
 decisions there, and their verdicts land in the same feedback file. `sheet` and `record` are the
@@ -24,6 +25,11 @@ recall cannot be measured, so the excludes are checked for studies dropped wrong
 `record` appends the user's verdict on one decision to REVIEW/pilot/feedback.jsonl, with the
 criteria the user says were misapplied and their words. It never changes a decision: only the
 judges and the ledger decide, and a disagreement becomes a protocol amendment.
+
+`general` records the user's general feedback: what no single decision or criterion carries,
+such as "the population rule feels too strict overall". It goes to
+REVIEW/pilot/general_feedback.jsonl, the latest under the current protocol version counts, and
+`summary` reports it. Like a verdict, it never changes a decision.
 
 `summary` counts agreement per stage and groups the disagreements by criterion, so the agent can
 propose one edit per criterion. Feedback made under an earlier protocol version is reported as
@@ -206,6 +212,31 @@ def _criteria_text(rv: "ledger.Review", stage: str) -> dict:
         return rv.criteria[stage]["criteria"]
     payload = rv.criteria["selection"]["payload"]
     return {"global": payload["global"], "targets": {n: t["criteria"] for n, t in payload["targets"].items()}}
+
+
+def general_path(rv: "ledger.Review") -> Path:
+    return rv.root / "pilot" / "general_feedback.jsonl"
+
+
+def current_protocol_version(rv: "ledger.Review") -> Optional[int]:
+    return len(list((rv.root / "protocol").glob("v*.json"))) or None
+
+
+def general_feedback(rv: "ledger.Review") -> Optional[str]:
+    """The user's latest general feedback under the current protocol version. Feedback written
+    before an amendment is about the criteria that amendment replaced, so it is left out."""
+    version, note = current_protocol_version(rv), None
+    for r in ledger.read_jsonl(general_path(rv)):
+        if r.get("protocol_version") == version:
+            note = r.get("note")
+    return note
+
+
+def cmd_general(rv: "ledger.Review", note: Optional[str], via: str = "cli") -> dict:
+    row = {"note": (note or "").strip() or None, "protocol_version": current_protocol_version(rv),
+           "recorded_at": ledger.now(), "via": via}
+    ledger.append_jsonl(general_path(rv), [row])
+    return row
 
 
 def notes_path(rv: "ledger.Review") -> Path:
@@ -397,6 +428,9 @@ def cmd_summary(rv: "ledger.Review") -> dict:
             entry["stale"] = len(stale)
             entry["stale_note"] = "made under an earlier protocol version; those decisions were re-opened"
         report[stage] = entry
+    general = general_feedback(rv)
+    if general:
+        report["general_feedback"] = general
     flags = parse_flags(rv)
     if flags:
         # What the agent acts on after the review (cbma-review, After the review).
@@ -436,6 +470,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     f.add_argument("--note")
     g = sub.add_parser("parse-report")
     g.add_argument("review_dir", type=Path)
+    n = sub.add_parser("general")
+    n.add_argument("review_dir", type=Path)
+    n.add_argument("--note", default="", help="the user's general feedback (empty clears it)")
     args = ap.parse_args(list(argv) if argv is not None else None)
     try:
         rv = ledger.Review(args.review_dir)
@@ -448,6 +485,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             out = cmd_flag_parse(rv, str(args.pmid), args.issue, args.analysis, args.note)
         elif args.cmd == "parse-report":
             out = cmd_parse_report(rv)
+        elif args.cmd == "general":
+            out = cmd_general(rv, args.note)
         else:
             out = cmd_summary(rv)
     except ledger.LedgerError as exc:
