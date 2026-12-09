@@ -11,7 +11,7 @@ You just need **one** coding agent you're signed into (not a plain single-thread
     The **Claude desktop app** (its **Code** tab) or **Claude Code** in a terminal, signed in with a Claude plan that includes Claude Code.
 
     !!! warning "Install the Claude Code CLI, even on Desktop"
-        Installing the [Claude Code CLI](https://code.claude.com/docs/en/setup) is strongly recommended even if you plan to work in the Claude desktop app—it makes plugin installation easier and lets Synthesizer run more parallel judges. Without the CLI, fewer parallel workers may be available; and if you use Claude in the cloud (`claude.ai`), interactive HTML review reports may not be available.
+        Installing the [Claude Code CLI](https://code.claude.com/docs/en/quickstart) is recommended even if you plan to work in the Claude desktop app—it makes plugin installation easier and lets Synthesizer run more parallel judges. Without the CLI, fewer parallel workers may be available; and if you use Claude in the cloud (`claude.ai`), interactive HTML review reports may not be available.
 
 === "ChatGPT (Codex)"
 
@@ -25,7 +25,7 @@ You just need **one** coding agent you're signed into (not a plain single-thread
 
 === "Claude"
 
-    Install Synthesizer as a plugin from a terminal (on macOS, the Terminal app). Run each line separately:
+    If you have the [Claude Code CLI](https://code.claude.com/docs/en/quickstart) installed, run these two commands in a terminal (on macOS, the Terminal app):
 
     ```bash
     claude plugin marketplace add neurostuff/synthesizer
@@ -34,7 +34,7 @@ You just need **one** coding agent you're signed into (not a plain single-thread
 
     This installs it for your user account, so it works both in Claude Code in the terminal and in the Claude desktop app's **Code** tab.
 
-    - **No `claude` command?** The desktop app doesn't include it. [Install Claude Code](https://code.claude.com/docs/en/setup) first, or use the workspace setup below, which needs neither the command nor a plugin.
+    - **Don't have the `claude` CLI?** The desktop app doesn't include it. [Install the Claude Code CLI](https://code.claude.com/docs/en/quickstart) first, or use the workspace setup below (which needs neither the CLI nor a plugin).
     - **Already in a Claude Code session?** Type the same two steps there instead: `/plugin marketplace add neurostuff/synthesizer`, then `/plugin install synthesizer@synthesizer`.
 
 === "ChatGPT (Codex)"
