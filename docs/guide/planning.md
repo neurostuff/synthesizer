@@ -17,19 +17,30 @@ The agent plans your review in up to three short rounds, skipping anything your 
 | Round | What the agent asks | Default recommendation |
 |---|---|---|
 | 1 | Where to search for studies | NeuroStore |
-| 1 | Which model judges should use | Sonnet (`claude-sonnet-5-5`) in Claude; `gpt-6-luna` in Codex; in Gemini, you pick a model |
-| 2 | *(After NeuroStore)* What judges should read | NeuroStore's structured study records |
-| 2 | *(After PubMed)* Where coordinates should come from | NeuroStore where available, with judges extracting the rest |
+| 1 | *(Gemini only)* Which model judges should use | You pick a model |
 | 2 | Scope, populations, and meta-analyses to run | — |
+| 2 | *(After PubMed)* Where coordinates should come from | NeuroStore where available, with judges extracting the rest |
+| 2 | The settings it will use: keep them, or say what to change | See below |
 | 3 | *(Only when reading full articles)* Where articles come from | PubMed Central plus any local folders of papers you have |
 
 **Picking a mode.** **NeuroStore records** is the recommended default—judges screen concise, coordinate-ready study summaries without downloading papers, matching full-text map accuracy at much lower cost. See [Choosing a mode](../modes.md) to compare all four options.
 
+## The settings
+
+Choices most people can't make before seeing a review aren't asked as questions. In round 2 the agent shows them as one short list with their defaults, and you keep them or say what to change:
+
+| Setting | Default | To change it, tell the agent |
+|---|---|---|
+| The judges' model | Sonnet (`claude-sonnet-5-5`) in Claude; `gpt-6-luna` in Codex | "Use Opus for the judges" |
+| What the judges read *(after NeuroStore)* | NeuroStore's study records, one judge per study | "Have the judges read the full articles" |
+| Studies without a NeuroStore record | Reported as unavailable, not read | "Read their articles from PMC when there's no record" |
+| Publication years | All years | "Only studies from 2010 on" |
+| Statistics | MKDA density, FDR-corrected | "Use ALE" |
+| A pilot first | Yes | "Skip the pilot" |
+
+You can change any of these later too, by chatting with the agent. Once judging has started, a change to what the judges read or how they're instructed is recorded as a protocol amendment.
+
 **Picking the judges' model.** Stick with a fast mid-sized model (like Sonnet) rather than a giant frontier model—each judge only handles one small batch at a time, so larger models burn through subscription quota faster without improving accuracy.
-
-## The defaults list
-
-Anything you didn't specify gets filled in with sensible defaults—all publication years, standard statistical settings for combining coordinates, and a pilot run first—and shown in one short list so you can adjust anything in a single reply.
 
 ## Writing criteria
 
