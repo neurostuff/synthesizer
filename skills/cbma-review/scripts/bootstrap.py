@@ -100,7 +100,10 @@ def bootstrap(workspace: Path, make_env: bool = True, groups: str | None = None)
                 py = _venv_python(env_dir)
                 subprocess.run([str(py), "-m", "pip", "install", "--quiet", "--upgrade", "pip"], check=False)
                 req = PACKAGE_ROOT / "requirements.lock.txt"
-                res = subprocess.run([str(py), "-m", "pip", "install", "--quiet", "-r", str(req)],
+                # --no-deps: the lockfile pins every package, transitive ones included. pip's resolver
+                # would otherwise reject it, because a dependency names pubget by a git branch while
+                # the lockfile pins the same package by commit (issue #19).
+                res = subprocess.run([str(py), "-m", "pip", "install", "--quiet", "--no-deps", "-r", str(req)],
                                      capture_output=True, text=True)
                 if res.returncode != 0:
                     return 1, {"ok": False, "workspace": str(ws), "error": (res.stderr or res.stdout).strip()}

@@ -150,3 +150,42 @@ def test_bootstrap_creates_lock_without_install_sh(tmp_path):
     assert Path(payload["lock"]).exists()
     assert Path(payload["python"]) == Path(sys.executable)
     assert set(payload["detected_clis"]) == {"claude", "codex", "gemini"}
+
+
+def _requirements(text):
+    return [line for line in text.splitlines() if line and not line.lstrip().startswith("#")]
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_the_pip_lockfile_is_uv_lock_exported_whole():
+    """The pip fallback installs requirements.lock.txt with --no-deps (issue #19), so it must pin
+    every package uv.lock resolves: regenerate it with this export when uv.lock changes."""
+    out = subprocess.run(["uv", "export", "--frozen", "--no-hashes", "--no-emit-project", "--quiet",
+                          "--group", "meta", "--group", "elsevier"], cwd=ROOT, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert _requirements((ROOT / "requirements.lock.txt").read_text()) == _requirements(out.stdout)
+
+
+def test_bootstrap_without_uv_installs_the_lockfile_without_resolving(tmp_path, monkeypatch):
+    """pip's resolver rejects the lockfile (pubget is pinned by commit there and by branch in a
+    dependency), so the pip fallback installs the pinned set as it is (issue #19)."""
+    import importlib.util, sys, types
+    spec = importlib.util.spec_from_file_location("bootstrap_nodeps", ROOT / "skills/cbma-review/scripts/bootstrap.py")
+    boot = importlib.util.module_from_spec(spec)
+    sys.modules["bootstrap_nodeps"] = boot
+    spec.loader.exec_module(boot)
+    calls = []
+
+    def fake_run(cmd, *a, **k):
+        calls.append([str(c) for c in cmd])
+        if cmd[1:3] == ["-m", "venv"]:
+            py = boot._venv_python(Path(cmd[3]))
+            py.parent.mkdir(parents=True, exist_ok=True)
+            py.write_text("")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(boot, "_find_bin", lambda name: None)
+    monkeypatch.setattr(boot.subprocess, "run", fake_run)
+    boot.bootstrap(tmp_path / "ws")
+    installs = [c for c in calls if "install" in c and "-r" in c]
+    assert installs and all("--no-deps" in c for c in installs)
