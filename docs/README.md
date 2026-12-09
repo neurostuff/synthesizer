@@ -37,8 +37,6 @@ Synthesizer runs a *coordinate-based meta-analysis* inside your coding agent—C
   </div>
 </div>
 
-*Views from an emotion regulation meta-analysis ([see the example](../examples/emotion-regulation/)).*
-
 ## How a review runs
 
 <div class="syn-steps" aria-label="How a review runs">
