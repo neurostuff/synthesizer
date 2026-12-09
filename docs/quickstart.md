@@ -107,9 +107,9 @@ The agent automatically creates a subfolder for the review, such as `emotion_reg
 
 ## 3. Answer a few planning questions
 
-The agent helps you plan the review in two or three short rounds. First it asks where to search for studies. Then it asks about the scope of your review, and shows the settings it will use—which model judges the papers, and what they read—so you can keep them or say what to change. You don't need to know these choices in advance: the defaults suit most reviews, and you can change any of them later by chatting with the agent ([The settings](guide/planning.md#the-settings)).
+The agent plans your review in a couple of short rounds—asking about your scope, populations, and meta-analyses while using sensible defaults for the rest (NeuroStore's pre-extracted study records and a fast judge model, which suit most reviews; see [Choosing a mode](modes.md) to compare alternatives).
 
-In this walkthrough, the user searched **NeuroStore**, kept the default settings (judges on **`claude-sonnet-5-5`**, reading **NeuroStore's study records**), and only adjusted the scope to match the published [Morawetz et al. (2022)](https://doi.org/10.1016/j.neuroimage.2022.119194) meta-analysis:
+In this walkthrough, the user kept the defaults and only adjusted the scope to match the published [Morawetz et al. (2022)](https://doi.org/10.1016/j.neuroimage.2022.119194) meta-analysis:
 
 | Planning question | Default | Choice to match the published paper |
 |---|---|---|
