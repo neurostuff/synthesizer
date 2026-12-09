@@ -107,7 +107,7 @@ The agent automatically creates a subfolder for the review, such as `emotion_reg
 
 ## 3. Answer a few planning questions
 
-The agent plans your review in a couple of short rounds—asking about your scope, populations, and meta-analyses while using sensible defaults for the rest (NeuroStore's pre-extracted study records and a fast judge model, which suit most reviews; see [Choosing a mode](modes.md) to compare alternatives).
+The agent plans your review in a couple of short rounds—asking about your scope, populations, and meta-analyses while using sensible defaults for the rest (NeuroStore's pre-extracted study records—no PDF downloads needed—and a fast judge model; see [Choosing a mode](modes.md) to compare alternatives).
 
 In this walkthrough, the user kept the defaults and only adjusted the scope to match the published [Morawetz et al. (2022)](https://doi.org/10.1016/j.neuroimage.2022.119194) meta-analysis:
 
@@ -118,9 +118,6 @@ In this walkthrough, the user kept the defaults and only adjusted the scope to m
 | Any extra task or analysis constraints? | None | Task fMRI only; cognitive reappraisal for both regulation meta-analyses; exclude ROI/small-volume-corrected analyses, empathy/perspective-taking tasks, and between-group contrasts |
 
 The agent turns any plain-English constraints you give into numbered inclusion and exclusion criteria.
-
-!!! tip "Why start with NeuroStore records?"
-    Reading NeuroStore's pre-extracted study records is the fastest way to start because you don't have to download PDFs or publisher HTML. The NeuroStore team extracted key methodological details from the full-text of articles that should be sufficient for most meta-analyses. If you want a full PubMed search, [Choosing a mode](modes.md) compares all four options.
 
 ## 4. Check the search and register the protocol
 
