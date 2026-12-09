@@ -17,7 +17,7 @@ Return codes from `run_stage.py`:
 
 ## Installing
 
-**No way to add the marketplace in the Claude desktop app, or the `/plugin` commands do nothing there:** install the plugin from a terminal instead, with `claude plugin marketplace add neurostuff/synthesizer` and then `claude plugin install synthesizer@synthesizer`. A plugin installed this way, for your user account, is also available in the desktop app's **Code** tab (**+ → Plugins → Manage plugins**). The `claude` command comes with [Claude Code](https://code.claude.com/docs/en/setup), not with the desktop app.
+**No way to add the marketplace in the Claude desktop app, or the `/plugin` commands do nothing there:** install the plugin from a terminal instead, with `claude plugin marketplace add neurostuff/synthesizer` and then `claude plugin install synthesizer@synthesizer`. A plugin installed this way, for your user account, is also available in the desktop app's **Code** tab. The `claude` command comes with [Claude Code](https://code.claude.com/docs/en/setup), not with the desktop app.
 
 **"Marketplace is blocked by enterprise policy," "not in the allowed marketplace list," or no plugin option at all:** your organization's plan restricts plugins, which is common on university and company accounts. Use the [one-line workspace setup](../quickstart.md#1-install) instead: it needs no plugin and works with Claude, Codex and Gemini CLI, in the desktop apps and in the terminal. If your organization also blocks project skills, ask your administrator to allow the `neurostuff/synthesizer` marketplace.
 

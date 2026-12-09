@@ -32,7 +32,7 @@ You need **one** coding agent that you're signed into. You don't need more than 
     claude plugin install synthesizer@synthesizer
     ```
 
-    This installs it for your user account, so it works both in Claude Code in the terminal and in the Claude desktop app's **Code** tab. In the desktop app it is listed under **+ → Plugins → Manage plugins**.
+    This installs it for your user account, so it works both in Claude Code in the terminal and in the Claude desktop app's **Code** tab.
 
     - **No `claude` command?** The desktop app doesn't include it. [Install Claude Code](https://code.claude.com/docs/en/setup) first, or use the workspace setup below, which needs neither the command nor a plugin.
     - **Already in a Claude Code session?** Type the same two steps there instead: `/plugin marketplace add neurostuff/synthesizer`, then `/plugin install synthesizer@synthesizer`.
