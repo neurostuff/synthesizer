@@ -27,7 +27,7 @@ The agent plans your review in up to three short rounds, skipping anything your 
 
 ## The settings
 
-Choices most people can't make before seeing a review aren't asked as questions. In round 2 the agent shows them as one short list with their defaults, and you keep them or say what to change:
+Rather than asking about technical defaults upfront, the agent shows them in one short list during round 2 so you can keep them or ask to change anything:
 
 | Setting | Default | To change it, tell the agent |
 |---|---|---|

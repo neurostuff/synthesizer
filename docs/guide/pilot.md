@@ -27,13 +27,13 @@ Once the pilot finishes, the agent opens the local **review page** in your brows
 | **Analyses** | Reviewing which analyses were assigned to each meta-analysis, surfacing eligible studies with zero selected analyses |
 | **Feedback** | Viewing your agreement rates and disagreements grouped by criterion, adding general feedback, and finishing the review |
 
-Click **Help** in the top bar on any tab for a quick walkthrough of that view. To look at one meta-analysis at a time (the analyses it collected and, after a full run, its clusters), select it in the Report's meta-analysis table or its map.
+Click **Help** in the top bar on any tab for a quick walkthrough of that view. To inspect one meta-analysis at a time—its pooled analyses and clusters—click it in the Report tab's table or map.
 
 **What counts as "Borderline"?** The review page surfaces decisions that a single different reading could flip—such as a study included while one criterion stayed unclear, a study excluded on a single criterion alongside an unclear one, or an analysis left out of a meta-analysis even though no criterion actually failed.
 
 ### Verdicts
 
-For each decision you inspect, press **A** (**Agree**) or **D** (**Disagree**). When you disagree, select which criterion the judge misapplied and optionally jot down how it should be worded. **Verdicts don't change any decision.** They're feedback: to keep the review reproducible, your disagreements feed into a protocol amendment instead (see below), and nothing changes until you approve it. If you notice something the judges got wrong, the fix is a criteria revision.
+For each decision you inspect, press **A** (**Agree**) or **D** (**Disagree**). When you disagree, select which criterion the judge misapplied and optionally jot down how it should be worded. **Verdicts don't overwrite decisions directly**—they're feedback. To keep the review reproducible, your disagreements feed into proposed criteria edits that only take effect once you approve an amendment (see below).
 
 ### Parse flags
 

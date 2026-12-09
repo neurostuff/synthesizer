@@ -190,7 +190,7 @@ function verdictBar({ existing, criteria, texts, deciding, onSave, agreeLabel, o
         h('button', { class: 'btn good', title: outcome ? `The judge was right: ${outcome.agree.toLowerCase()}` : null, onclick: () => save('agree') }, agreeText, h('kbd', {}, 'A')),
         h('button', { class: 'btn bad', title: outcome ? `The judge was wrong: it should be ${outcome.disagree.toLowerCase()}` : null, onclick: disagree }, disagreeText, h('kbd', {}, 'D'))),
         // A verdict is easily read as changing the decision (the Dec 9 testers did): it does not.
-        existing ? h('div', { class: 'tiny muted' }, 'Saved as feedback. It changes no decision: when you finish, the agent proposes criteria edits from your verdicts for you to approve.') : null);
+        existing ? h('div', { class: 'tiny muted' }, 'Saved as feedback—decisions stay unchanged until you approve criteria edits after clicking Finish review.') : null);
     } else {
       const note = h('textarea', { placeholder: 'What should it have decided, and why? (optional if you picked a criterion)' });
       note.value = state.note;
@@ -510,7 +510,7 @@ function viewOverview(main) {
         nextDone ? 'Continue auditing decisions ›' : 'Audit decisions & give feedback ›')),
     h('p', { class: 'section-sub' }, nextDone
       ? 'Click Continue auditing decisions to pick up where you left off.'
-      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time. Your verdicts change no decision: when you finish, the agent proposes criteria edits from them, and nothing changes until you approve one.'),
+      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time. Your verdicts are feedback—decisions stay unchanged until you click Finish review and approve any proposed criteria edits.'),
     prisma,
     rec ? h('p', { class: 'prisma-note' },
       `${plural(rec.judged_from_record, 'study was', 'studies were')} judged from NeuroStore's study record rather than the full article` +
@@ -1674,7 +1674,7 @@ async function finish() {
     set($('#top'), h('div', { class: 'top-row' }, h('h1', {}, humanize(S.ov.name))));
     set($('#main'), h('div', { class: 'empty done' }, h('h2', {}, 'Review finished. You can close this tab.'),
       h('p', {}, 'Your verdicts and notes are saved, and the summary is in:'), h('p', { class: 'small' }, d.findings),
-      h('p', {}, 'Go back to the agent. Nothing has changed yet: it has your findings and will propose criteria edits from them for you to approve, or continue the run if you had none.'),
+      h('p', {}, 'Return to your agent. Nothing has changed yet—it will propose criteria edits from your feedback for you to approve, or continue the run if no edits are needed.'),
       h('button', { class: 'btn primary', onclick: () => { window.close(); banner('Your browser keeps tabs it did not open itself: close this one with its ×.'); } }, 'Close this tab')));
     // Closes the tab when the browser allows a page to; most keep a tab the user opened.
     window.close();
@@ -1694,7 +1694,7 @@ const SCREENING_TOUR = [
 ];
 const TOURS = {
   overview: [
-    ['.prisma', 'Study selection & interactive audit', 'Each row tracks studies through the review, with the reasons they were excluded. To begin, click Audit decisions & give feedback. Later, a row or an exclusion criterion opens just its studies. Your verdicts are feedback: they change no decision until you approve the criteria edits the agent proposes from them.'],
+    ['.prisma', 'Study selection & interactive audit', 'Each row tracks studies through the review, with the reasons they were excluded. To begin, click Audit decisions & give feedback. Later, a row or an exclusion criterion opens just its studies. Your verdicts are feedback—decisions stay unchanged until you approve the criteria edits the agent proposes from them.'],
     ['#maps-section', 'Convergence maps', 'Use the checkboxes on the right to overlay multiple maps in distinct colors, or open the Cluster report and Contributing studies accordions below.'],
   ],
   abstract: SCREENING_TOUR,

@@ -4,11 +4,14 @@ You can go from an empty folder to interactive brain maps with one install comma
 
 ## Before you start
 
-You need **one** coding agent that you're signed into. You don't need more than one, and you don't need an LLM API key or separate billing: the judges run under your agent's own subscription. We recommend Claude or ChatGPT. Pick yours, and the steps below follow your choice:
+You just need **one** coding agent you're signed into (not a plain single-thread chat window, since Synthesizer launches isolated parallel judges)—no LLM API key or separate billing, because judges run under your existing subscription. We recommend Claude or ChatGPT (Codex); pick yours below:
 
 === "Claude"
 
     The **Claude desktop app** (its **Code** tab) or **Claude Code** in a terminal, signed in with a Claude plan that includes Claude Code.
+
+    !!! warning "Install the Claude Code CLI, even on Desktop"
+        Installing the [Claude Code CLI](https://code.claude.com/docs/en/setup) is strongly recommended even if you plan to work in the Claude desktop app—it makes plugin installation easier and lets Synthesizer run more parallel judges. Without the CLI, fewer parallel workers may be available; and if you use Claude in the cloud (`claude.ai`), interactive HTML review reports may not be available.
 
 === "ChatGPT (Codex)"
 
@@ -17,9 +20,6 @@ You need **one** coding agent that you're signed into. You don't need more than 
 === "Other agents"
 
     **Antigravity**, **Cursor** and **Gemini CLI** also work, though we test Synthesizer most on Claude and Codex.
-
-!!! warning "Needs a coding agent, not plain chat"
-    Because Synthesizer runs a full systematic review with isolated parallel judges, it requires a coding agent that can launch subagents or headless CLI sessions rather than a plain single-thread chat window. If using Cloud or Web, HTML review reports may not be available.
 
 ## 1. Install
 
@@ -62,7 +62,7 @@ You need **one** coding agent that you're signed into. You don't need more than 
 The first time you start a review, the agent sets up an isolated Python environment inside your folder automatically—you don't need to install Python packages upfront.
 
 !!! tip "No plugin option, or the install is blocked? Use the workspace setup"
-    Some organization plans (often university or company accounts) block plugin marketplaces, and an agent may then say a marketplace is "blocked by enterprise policy" or not show a way to add one. The one-line workspace setup needs no plugin, and it works with Claude, Codex and Gemini CLI, **in the desktop apps and in the terminal alike**. It creates a folder for your reviews (change `./reviews` to any folder you like), puts Synthesizer and its Python environment inside it, and makes Synthesizer's skills available to the agent you open on that folder:
+    Some university or company plans block plugin marketplaces (you may see an enterprise-policy error or no plugin option). Use the one-line workspace setup instead—it needs no plugin and works in both desktop apps and terminals for Claude, Codex, and Gemini CLI. It creates a reviews folder (change `./reviews` to any folder you like), sets up Synthesizer and its Python environment, and links the skills automatically:
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/neurostuff/synthesizer/main/install.sh | bash -s -- ./reviews
@@ -99,7 +99,7 @@ Open the folder where you want to keep your reviews:
     - **Gemini CLI:** run `gemini` from inside your reviews folder.
 
 !!! tip "Desktop apps: having the CLI too makes judging faster"
-    If you also have the `claude`, `codex`, or `gemini` CLI installed and signed in, Synthesizer uses it automatically for fast, low-token headless judge batches (even when macOS desktop apps strip `PATH`). Without it, the agent offers to help you sign in, or runs the judges with your desktop app's built-in subagents.
+    If you also have the `claude`, `codex`, or `gemini` CLI installed and signed in, Synthesizer uses it automatically for fast, low-token headless judge batches. Without it, the agent offers to help you sign in, or runs the judges with your desktop app's built-in subagents.
 
 Then simply describe the meta-analysis you want to run in plain language:
 
@@ -145,7 +145,7 @@ Before committing to hundreds or thousands of papers, the agent runs a random sa
 - Anything that isn't about one decision goes in the **General feedback** box on the **Feedback** tab.
 - Click **Finish review** once you've checked enough decisions.
 
-**Your verdicts don't change any decision.** They're feedback for the agent. When you click **Finish review**, it turns your disagreements and general feedback into proposed criteria edits, and nothing changes until you approve one. So if you notice something the judges got wrong, the fix is a criteria revision.
+**Your verdicts don't overwrite decisions directly**—they're feedback for the agent. When you click **Finish review**, it turns your disagreements and general feedback into proposed criteria edits for you to approve.
 
 In this example, the user agreed with all pilot judgements, so no protocol edits were needed. If you do have disagreements, the agent will work with you to draft the exact `review.yaml` changes and amend the protocol ([Pilot and review page](guide/pilot.md)).
 
