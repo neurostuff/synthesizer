@@ -4,7 +4,7 @@ You can go from an empty folder to interactive brain maps with one install comma
 
 ## Before you start
 
-You just need **one** coding agent you're signed into (not a plain single-thread chat window, since Synthesizer launches isolated parallel judges)—no LLM API key or separate billing, because judges run under your existing subscription. We recommend Claude or ChatGPT (Codex); pick yours below:
+You just need **one** coding agent you're signed into (not a plain chat window). No API key required, the judges run under your existing subscription. We recommend Claude Code or ChatGPT (Codex); pick yours below:
 
 === "Claude"
 
