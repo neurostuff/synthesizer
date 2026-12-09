@@ -11,6 +11,7 @@ the criterion that was misapplied, and can note what a criterion should say.
 What it writes, all under REVIEW/pilot/ (nothing else in the review changes):
 - feedback.jsonl          one verdict per line, marked `via: page` (pilot.py's format);
 - criterion_notes.jsonl   the user's notes on criteria;
+- general_feedback.jsonl  the user's general feedback, not tied to a decision or criterion;
 - parse_flags.jsonl       studies whose analyses the user says were parsed wrongly, by whoever
                           parsed them (pilot.py's format; see pilot.py flag-parse);
 - findings.md             a readable summary, written when the user clicks "Finish review".
@@ -1025,6 +1026,9 @@ class Snapshot:
         ledger.append_jsonl(pilot.notes_path(self.rv), [row])
         return row
 
+    def general(self, body: dict) -> dict:
+        return pilot.cmd_general(self.rv, body.get("note"), via="page")
+
     def criterion_texts(self, stage: str) -> Dict[str, str]:
         if stage != "selection":
             return dict(self.criteria[stage]["criteria"])
@@ -1077,6 +1081,7 @@ class Snapshot:
                                         "note": notes.get(stage, {}).get(c)} for c in ids],
                           "all_criteria": texts}
         out["parse_flags"] = self.flag_findings()
+        out["general_feedback"] = pilot.general_feedback(self.rv)
         return out
 
     def flag_findings(self) -> List[dict]:
@@ -1117,6 +1122,8 @@ class Snapshot:
                                f"{it['note'] or 'no note'}. {it['title']}")
             out += ["", f"Changing these criteria is an amendment that re-opens all {s['decisions']} "
                         f"{stage} decisions.", ""]
+        if f["general_feedback"]:
+            out += ["## General feedback", "", f["general_feedback"], ""]
         if f["parse_flags"]:
             out += ["## Parses flagged as wrong", "",
                     "A flag says what a judge read was wrong, not how it judged it, so no criteria edit fixes it.", ""]
@@ -1250,6 +1257,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(snap.note(body))
         elif self.path == "/api/parse-flag":
             self._json(snap.flag_parse(body))
+        elif self.path == "/api/general":
+            self._json(snap.general(body))
         elif self.path == "/api/reload":
             snap.load()
             self._json({"reloaded": True})
@@ -1290,6 +1299,7 @@ def report(snap: Snapshot, finished: bool) -> dict:
                        for s, v in f.items() if s in pilot.STAGES},
             "parse_flags": [{k: it.get(k) for k in ("pmid", "issue", "note", "parsed_by", "analyses", "current",
                                                      "reparse_requested", "article")} for it in f["parse_flags"]],
+            "general_feedback": f["general_feedback"],
             "findings_file": str(pilot.feedback_path(snap.rv).parent / "findings.md") if finished else None}
 
 

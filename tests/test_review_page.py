@@ -166,6 +166,25 @@ def test_an_uncertain_abstract_with_no_unclear_criterion_needs_a_look(review):
     assert not any(x["outside"] for x in items.values() if x["pmid"] != target["pmid"])
 
 
+def test_general_feedback_reaches_the_findings_and_the_agent(review):
+    """A box at the end of the review for what no decision or criterion carries. It is saved
+    under the current protocol version, so feedback from before an amendment drops out."""
+    snap = page.Snapshot(review)
+    assert snap.findings()["general_feedback"] is None
+    row = snap.general({"note": "  The population rule feels too strict overall.  "})
+    assert row["note"] == "The population rule feels too strict overall." and row["via"] == "page"
+    assert snap.findings()["general_feedback"] == row["note"]
+    assert "## General feedback\n\nThe population rule feels too strict overall." in snap.findings_markdown()
+    assert page.report(snap, True)["general_feedback"] == row["note"]
+    assert pilot.cmd_summary(ledger.Review(review))["general_feedback"] == row["note"]
+    # An older protocol version's feedback is about criteria since replaced.
+    ledger.append_jsonl(pilot.general_path(ledger.Review(review)),
+                        [dict(row, note="stale", protocol_version=(row["protocol_version"] or 0) + 5)])
+    assert snap.findings()["general_feedback"] == row["note"]
+    snap.general({"note": ""})
+    assert snap.findings()["general_feedback"] is None and "General feedback" not in snap.findings_markdown()
+
+
 def test_each_lane_is_in_a_seeded_random_order(review):
     first = [it["pmid"] for it in page.Snapshot(review, seed=0).items("abstract") if it["lane"] == "excluded"]
     again = [it["pmid"] for it in page.Snapshot(review, seed=0).items("abstract") if it["lane"] == "excluded"]

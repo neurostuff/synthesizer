@@ -86,7 +86,9 @@ if [ "$make_env" = 1 ]; then
   else
     python3 -m venv "$env"
     "$env/bin/python" -m pip install --quiet --upgrade pip
-    "$env/bin/python" -m pip install --quiet -r "$here/requirements.lock.txt"
+    # --no-deps: the lockfile pins every package, transitive ones included; pip's resolver would
+    # reject it over pubget, pinned by commit here and by branch in a dependency (issue #19).
+    "$env/bin/python" -m pip install --quiet --no-deps -r "$here/requirements.lock.txt"
   fi
   py="$env/bin/python"
   echo "built the workspace environment $env ($("$py" --version))"

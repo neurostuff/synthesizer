@@ -1,6 +1,6 @@
 # Choosing a mode
 
-During the first two planning questions, you'll choose where Synthesizer searches for studies, what the judges read, and where activation coordinates come from. Those choices boil down to four modes, with **NeuroStore records** as the recommended default.
+During planning you choose where Synthesizer searches for studies. What the judges read and where activation coordinates come from are then settings with defaults, which the agent shows you in one list (see [The settings](guide/planning.md#the-settings)); you can change them then, or later by chatting with the agent. Together these choices make four modes, with **NeuroStore records** as the default.
 
 ## At a glance
 

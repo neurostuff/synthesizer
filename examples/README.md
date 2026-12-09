@@ -1,35 +1,20 @@
 # Examples
 
-Here are four complete starter reviews. Each folder includes a validated `review.yaml` (passing `ledger.py init`) and a short README explaining what the review covers, how to run it, and what to adapt for your own topic.
+Four complete starter reviews you can browse, run as-is, or adapt for your own question. Each page includes the full protocol, study counts, and ideas for customizing it.
 
-**Benchmarked reviews:** These two are actual reviews planned by users trying Synthesizer for the first time and scored against expert meta-analyses in NeuroMetaBench:
+| Example | What it covers | Mode |
+|---|---|---|
+| **[Emotion regulation](emotion-regulation/)** | Task fMRI of cognitive reappraisal (down-regulation, up-regulation, maintain); down-regulation map matches published experts at *r* = 0.91 | NeuroStore records *(default)* |
+| **[Gray matter in PTSD](ptsd-vbm/)** | Structural gray-matter differences in PTSD vs. controls (both directions); matches published experts at *r* = 0.87 | NeuroStore records *(default)* |
+| **[Motor imagery](motor-imagery/)** | Task fMRI of motor imagery in healthy adults, reading full articles | NeuroStore with full text |
+| **[Experimental heat pain](heat-pain/)** | Task fMRI of experimental heat pain, searching all of PubMed | PubMed with NeuroStore's coordinates |
 
-| Example | Mode | Maps | Correlation with expert maps |
-|---|---|---|---|
-| [emotion-regulation](emotion-regulation/) | NeuroStore records (**default**) | down-regulation, up-regulation, maintain | r = 0.91, 0.66, 0.71 |
-| [ptsd-vbm](ptsd-vbm/) | NeuroStore records (**default**), clinical structural VBM | PTSD < controls, PTSD > controls | r = 0.87 |
-
-**Other modes:** Two additional examples outside the benchmark showing full-text and PubMed workflows:
-
-| Example | Mode | What judges read | Coordinate source |
-|---|---|---|---|
-| [motor-imagery](motor-imagery/) | NeuroStore with full text | Full articles (local folder first, then PMC) | NeuroStore |
-| [heat-pain](heat-pain/) | PubMed with NeuroStore's coordinates | Full articles (PMC) | NeuroStore where available; judges extract the rest |
-
-See [Choosing a mode](../docs/modes.md) to compare all four options.
+See [Choosing a mode](../docs/modes.md) to compare how each mode works.
 
 ## Starting from an example
 
-From your reviews folder, copy any example `review.yaml` into a fresh subfolder (from a local clone or downloaded from GitHub):
+Copy any example's `review.yaml` into a new subfolder inside your reviews folder, then open your coding agent and ask:
 
-```bash
-mkdir emotion_regulation && cp synthesizer/examples/emotion-regulation/review.yaml emotion_regulation/
-```
+> Use the cbma-review skill on ./emotion_regulation. Go through the starting review.yaml with me, adjust anything I want, and then run a pilot.
 
-Then start your coding agent and ask:
-
-> Use the cbma-review skill on ./emotion_regulation. I've put a starting review.yaml there: go through it with me before registering, then pilot.
-
-The agent validates the file, walks through its criteria and defaults with you, and makes any edits you ask for before registering protocol v1. Nothing gets judged until you confirm.
-
-If you'd rather start from scratch without copying a file, follow the [quick start](../docs/quickstart.md).
+The agent reviews the criteria with you and makes any edits you ask for before locking the protocol—nothing is judged until you sign off. If you'd rather start from a blank folder, follow the [Quick start](../docs/quickstart.md).

@@ -37,8 +37,6 @@ Synthesizer runs a *coordinate-based meta-analysis* inside your coding agent—C
   </div>
 </div>
 
-*Views from an emotion regulation meta-analysis ([see the example](../examples/emotion-regulation/)).*
-
 ## How a review runs
 
 <div class="syn-steps" aria-label="How a review runs">
@@ -60,7 +58,7 @@ Synthesizer runs a *coordinate-based meta-analysis* inside your coding agent—C
   </div>
 </div>
 
-Everything runs under your existing Claude, Codex, or Gemini subscription, with no API key or separate billing. By default, judges screen [NeuroStore](guide/neurostore.md)'s pre-extracted, coordinate-ready study records without downloading papers, or [full articles](guide/full-text.md) from PubMed Central and local folders.
+Everything runs under your existing Claude, Codex, or Gemini subscription, with no API key or separate billing.
 
 Read our [bioRxiv preprint](https://www.biorxiv.org/content/10.64898/2026.11.24.769029v1) validating the approach (as **AutoNIMA**) across 27 published meta-analyses.
 

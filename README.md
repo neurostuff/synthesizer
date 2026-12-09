@@ -18,11 +18,12 @@ Synthesizer runs a systematic neuroimaging **review** inside your coding agentâ€
 
 Synthesizer ships native plugin manifests for Claude, Codex, Antigravity, and Cursor:
 
-- **Claude Desktop (Code tab) or Claude Code:**
-  ```text
-  /plugin marketplace add neurostuff/synthesizer
-  /plugin install synthesizer@synthesizer
+- **Claude desktop app (Code tab) or Claude Code**, from a terminal:
+  ```bash
+  claude plugin marketplace add neurostuff/synthesizer
+  claude plugin install synthesizer@synthesizer
   ```
+  (In a Claude Code session, the same steps are `/plugin marketplace add neurostuff/synthesizer` and `/plugin install synthesizer@synthesizer`.)
 - **Codex desktop app or Codex CLI:**
   ```bash
   codex plugin marketplace add https://github.com/neurostuff/synthesizer
@@ -37,9 +38,9 @@ Then open an empty folder for your reviews (e.g. `~/reviews`) in your desktop ap
 
 On the first run, the agent bootstraps the pinned Python environment (`bootstrap.py`) automatically.
 
-### Option B: One-line workspace setup *(terminal / Linux / SSH)*
+### Option B: One-line workspace setup *(no plugin needed; desktop apps and terminal)*
 
-If you prefer a self-contained workspace with skills, agent files, and `.venv` pre-built upfront:
+If plugins are blocked on your account (common on organization plans), or you prefer a self-contained workspace with skills, agent files, and `.venv` pre-built upfront:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/neurostuff/synthesizer/main/install.sh | bash -s -- ~/reviews

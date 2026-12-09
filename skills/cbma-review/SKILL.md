@@ -105,26 +105,36 @@ There are two kinds of question, and they are asked differently.
 exists, ask only the questions that define the review, in rounds (steps 1 to 3 below).
 Each round is one AskUserQuestion call, which takes up to four questions, and each round
 asks only what the answers before it left open:
-1. **Where the studies come from, and the judges' model.**
-2. **The follow-up to the route, and the scope:** what the judges read (after NeuroStore)
-   or where the coordinates come from (after PubMed); the meta-analyses and any neighbouring
-   scope.
+1. **Where the studies come from.**
+2. **The scope, and the settings:** the meta-analyses and any neighbouring scope; where the
+   coordinates come from (after PubMed); and one question that shows the settings the
+   review will use and asks the user to keep them or say what to change.
 3. **Where the articles come from,** only when the judges will read articles. A review
    that reads NeuroStore's records has no third round.
 
+Most users can't tell which judge model or what text the judges should read, so these are
+settings with defaults, not questions. The user changes any of them by saying so, in
+planning or later in chat.
+
 Never ask a question an earlier answer made irrelevant. Everything else goes into the
 draft with its recommended default. Show those defaults as one short list the user can
-change in a single reply: one line each, at most about six lines. Don't ask about each
-one, don't explain the reasoning behind a default unless the user asks, and don't
-restate the criteria or the meta-analyses here: the user sees them, in full, at registration
-(step 6). The list always states:
+change in a single reply: one line each, at most about six lines. In Claude Code it is the
+last question of round 2 (step 2), with the options "Use these settings" and "Change
+something", and the user can type a change under "Other". Don't ask about each one, don't
+explain the reasoning behind a default unless the user asks, and don't restate the
+criteria or the meta-analyses here: the user sees them, in full, at registration (step 6).
+The list always states:
+- **the judges' model:** `claude-sonnet-5-5` in Claude Code (step 1);
+- **what the judges read:** on the NeuroStore route, NeuroStore's records, one judge per
+  study, and studies without a record are reported unavailable (no fallback to their
+  articles). On the PubMed route, each article's full text.
+  - **With NeuroStore's records:** the alternatives, either of which the user can ask for:
+    each article's full text instead, or PMC (and any local folders) listed after the
+    `neurostore` source so studies without a record are read from their article. Say so
+    in one line.
+  - **With full text:** the trimmed view is an option (below).
 - **the publication years:** "all years" unless the user named a range;
 - **the coordinate source:** NeuroStore's analyses on the NeuroStore route;
-- **what the judges read:** what the user chose in round 2.
-  - **With NeuroStore's records:** studies without a record are reported unavailable. To
-    read their articles instead, PMC (and any local folders) can be listed after the
-    `neurostore` source; say so in one line.
-  - **With full text:** the trimmed view is an option (below).
 - **full-text search:** off, with the record count it would give (NeuroStore route);
 - **the estimator and the corrector:** MKDA density with FDR, the package's default.
   Keep it, whatever is conventional in the field or the modality; offer ALE or
@@ -179,8 +189,8 @@ If the user didn't name a subfolder for the review, pick a short topic slug insi
 Keep each option to a line or two: a new user should be able to answer without knowing
 the pipeline.
 
-1. **Round 1: where the studies come from, and the judges' model.** One call, two
-   questions. The route sets where studies are found, what the judges read, where
+1. **Round 1: where the studies come from.** One call, one question (two with Codex or
+   Gemini CLI, below). The route sets where studies are found, what the judges read, where
    coordinates come from, and most of the cost, so it comes first.
    - **Where the studies come from.**
      - **NeuroStore (recommended):** NeuroStore's index of neuroimaging studies, which
@@ -191,30 +201,35 @@ the pipeline.
      - **PubMed:** the whole literature. Every candidate's full text is fetched and read,
        so it depends on how much full text the user can get. Always offer it; never hide
        it.
-   - **The judges' model.** Recommend `claude-sonnet-5-5` for every stage in Claude Code
-     and `gpt-6-luna` in Codex (`run_stage.py`'s defaults).
+   - **The judges' model is a setting, not a question, in Claude Code and Codex:**
+     `claude-sonnet-5-5` in Claude Code and `gpt-6-luna` in Codex (`run_stage.py`'s
+     defaults), shown in round 2's settings. Use another model only when the user asks
+     for one.
      - **Never default to your own model.** A judge reads one batch and returns one JSON
        response; a larger model mostly adds cost.
      - **Record it in `review.yaml` under `judges: {harness, model}`.** It is registered
        with the protocol and automatically used and enforced by `run_stage.py` across
        resumed or compacted sessions, so a review never silently switches judges midway.
-     - **With Codex or Gemini CLI,** ask for a model id and set
-       `judges: {harness: codex, model: ...}` or `judges: {harness: gemini, model: ...}`.
-2. **Round 2: the follow-up to the route, and the scope.** One call: the follow-up that
-   round 1's answer calls for, and the scope questions that apply.
-   - **After NeuroStore: what the judges read.**
-     - **NeuroStore's records (recommended):** NeuroStore's record of each study (each
-       analysis with its extracted contrast, task, scope, participants and design) instead
-       of the article (`fulltext.sources: [{type: neurostore}]`), with combined mode
-       (`screening.fulltext.select_analyses: true`): one judge per study. No article is
+     - **With Gemini CLI,** ask for a model id and set
+       `judges: {harness: gemini, model: ...}`.
+2. **Round 2: the scope, and the settings.** One call: the scope questions that apply, the
+   coordinate source after PubMed, and last the settings question (Asking the user).
+   - **After NeuroStore, the judges read NeuroStore's records: a setting, not a question.**
+     - **The default:** NeuroStore's record of each study (each analysis with its
+       extracted contrast, task, scope, participants and design) instead of the article
+       (`fulltext.sources: [{type: neurostore}]`), with combined mode
+       (`screening.fulltext.select_analyses: true`): one judge per study, and no fallback
+       for studies without a record, which are reported unavailable. No article is
        retrieved, so PMC coverage stops mattering, and judges read much less. Measured in
        autonima over NeuroMetaBench's nine meta-analyses, the maps matched full text (mean
        r² 0.52 against 0.51), with about 12% fewer of the benchmark's studies selected and
-       37% fewer judge calls; not yet measured in this package. Only studies with
-       NeuroStore features are reviewed; the others are unavailable (see the defaults
-       list).
-     - **Each article's full text:** retrieval fetches every candidate's article, and
-       judges read it. Choose it when the criteria need what only the article says.
+       37% fewer judge calls; not yet measured in this package.
+     - **Each article's full text, on request:** retrieval fetches every candidate's
+       article, and judges read it. It suits criteria that need what only the article
+       says; it then needs round 3.
+     - **The records with an article fallback, on request:** `- type: pmc` (and any local
+       folders) after the `neurostore` source, so studies without a record are read from
+       their article.
    - **After PubMed: where the coordinates come from.** The judges read each article's
      full text either way.
      - **NeuroStore's, where a study has them (recommended):** `extraction.neurostore`
@@ -247,7 +262,8 @@ the pipeline.
      64 benchmark-included studies the search found, 45 had no usable PMC text.
    - A study with no text is reported as unavailable, never excluded.
    - **Never ask it in a review that reads NeuroStore's records.** Their fallback (PMC
-     after the `neurostore` source) is a line in the defaults list, not a question.
+     after the `neurostore` source) is a line in the settings, not a question, and it is
+     off unless the user asks for it.
 4. **Draft `review.yaml`.** The format is in `references/review-spec.md`, and
    `references/example-review.yaml` is a starting point.
    - **Every include or exclude rule is a numbered criterion.** A rule the user gives
@@ -344,6 +360,10 @@ A pilot runs every stage on a small sample, then reviews the decisions with the 
      them to click **"Finish review"** and reply **`finished`** here when they're done
      (not every harness—Codex in particular—wakes the agent automatically when a
      background process exits), and wait: do not ask about decisions in chat meanwhile.
+   - **Say what their verdicts do, in one line, when you open the page:** they are
+     feedback and decisions stay unchanged until they approve proposed criteria edits
+     after finishing. Testers expected agree and disagree to change the judges'
+     decisions on the spot.
    - **If `opened_browser` is false,** no browser could be opened from here. Give the
      user the `open_this` link, or open it in your harness's own browser pane.
    - **What the user does there.** They read each decision with its evidence: the full
@@ -367,9 +387,15 @@ A pilot runs every stage on a small sample, then reviews the decisions with the 
 4. **Turn the findings into edits.** Propose one edit per criterion the user disagreed
    on or noted, in the criterion's own words, starting from their note when they left
    one. Show which pilot decisions each edit would change.
+   - **General feedback** (`general_feedback` in the findings) is the user's words on the
+     review as a whole. Turn it into criteria edits too, naming the criteria it bears on;
+     ask one question when it fits none.
+   - **Say plainly that anything they noticed needs an edit to change:** their verdicts
+     changed nothing, so a disagreement they want acted on becomes an amendment. If they
+     disagreed and want no edit, the pilot's decisions stand.
    - **Read a paper yourself** only to draft an edit, never to overrule a judge.
-   - **No browser at all** (a remote shell): fall back to `pilot.py sheet`, `record` and
-     `summary`, which do the same in files and chat.
+   - **No browser at all** (a remote shell): fall back to `pilot.py sheet`, `record`,
+     `general` and `summary`, which do the same in files and chat.
 5. **Amend, or continue.**
    - **The user has edits:** the pilot judged items, so this is an amendment. Give them
      the `amend` command (Registration, below) with the edits in `review.yaml`, then
@@ -402,8 +428,8 @@ then the decisions that are final or that silently drop a study.
 | Abstracts | named studies, uncertain decisions, borderline ones, then excludes, then includes | studies dropped wrongly: an abstract exclude is final, an include gets a second look |
 | Full texts | named studies, decisions whose quote was not found, borderline ones, then excludes, then includes, then incomplete texts | exclusions, with the quote each rests on shown in the paper |
 | Analyses | named studies, borderline ones, included studies from which nothing was selected, then the rest; a table of each analysis × meta-analysis, with the reason in the row when an analysis is out of every meta-analysis | studies that silently contribute to no map |
-| Meta-analyses | one meta-analysis at a time: the analyses it selected, by name and study; why the others were left out; the most frequent words in their names; the map's clusters, and the studies behind the ones few studies support | that each map is built from the contrasts they meant |
-| Findings | agreement per group; disagreements and notes by criterion | what to change |
+| Meta-analyses (opened from the Report, not a tab) | one meta-analysis at a time: the analyses it selected, by name and study; why the others were left out; the most frequent words in their names; the map's clusters, and the studies behind the ones few studies support | that each map is built from the contrasts they meant |
+| Feedback | agreement per group; disagreements and notes by criterion; a box for general feedback | what to change |
 
 - **Pilot:** the sample is small, so the user can read everything.
 - **Complete run:** each group lists a random sample first (a seeded shuffle), so the
@@ -727,7 +753,7 @@ neurostore/                 analyses.json, features.json, records/<pmid>.{md,ana
 work/<stage>/batch_*.json   batches waiting for judges; judge_responses/ per attempt
 decisions/<stage>.jsonl     accepted decisions (append-only; the ledger writes these)
 analyses/<pmid>.json        accepted, verified coordinate extractions
-pilot/                      the user's review: feedback.jsonl, criterion_notes.jsonl, parse_flags.jsonl, findings.md
+pilot/                      the user's review: feedback.jsonl, criterion_notes.jsonl, general_feedback.jsonl, parse_flags.jsonl, findings.md
 results/                    prisma.json, criteria.json, nimads/, meta/, report.html, parse_report.{json,md}
 ```
 

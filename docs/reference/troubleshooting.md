@@ -15,6 +15,14 @@ Return codes from `run_stage.py`:
 | `6` | Remaining pending items failed `--max-attempts` times (`retry_exhausted`) | Inspect their last raw responses under `work/<stage>/judge_responses/`; these items stay pending (they aren't excluded), and raising `--max-attempts` permits more retries. |
 | `1` | Ledger or protocol error | Read the printed `ledger_error` message and check the protocol section below. |
 
+## Installing
+
+**No way to add the marketplace in the Claude desktop app, or the `/plugin` commands do nothing there:** install the plugin from a terminal instead, with `claude plugin marketplace add neurostuff/synthesizer` and then `claude plugin install synthesizer@synthesizer`. Installing it this way makes it available in both Claude Code and the desktop app's **Code** tab. The `claude` command comes with [Claude Code](https://code.claude.com/docs/en/setup), not with the desktop app.
+
+**"Marketplace is blocked by enterprise policy," "not in the allowed marketplace list," or no plugin option at all:** your organization's plan restricts plugins, which is common on university and company accounts. Use the [one-line workspace setup](../quickstart.md#1-install) instead: it needs no plugin and works with Claude, Codex, and Gemini CLI in both desktop apps and terminals. If your organization also blocks project skills, ask your administrator to allow the `neurostuff/synthesizer` marketplace.
+
+**`bootstrap.py` fails with `ResolutionImpossible` about `pubget`:** this was a bug in versions before the fix for [issue #19](https://github.com/neurostuff/synthesizer/issues/19), when `uv` isn't installed and the environment is built with pip. Update Synthesizer (for the plugin, `claude plugin marketplace update synthesizer` and then `claude plugin update synthesizer@synthesizer`), or install [uv](https://docs.astral.sh/uv/) and run the review again.
+
 ## Judges and logins
 
 **Using a desktop app (Claude Desktop, Codex App, Antigravity):** Make sure you're in the coding agent mode (for Claude Desktop, switch to the **Code** tab rather than the plain Chat tab) and have opened your reviews folder as a workspace. Synthesizer needs an agent that can spawn isolated subagents or headless CLI sessions.

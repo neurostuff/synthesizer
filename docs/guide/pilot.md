@@ -25,16 +25,15 @@ Once the pilot finishes, the agent opens the local **review page** in your brows
 | **Abstracts** | Checking abstract screening calls, sorted with known studies, borderline cases, and exclusions first |
 | **Full texts** *(or Full records)* | Auditing full-text or record decisions right beside the highlighted quotes the judge relied on |
 | **Analyses** | Reviewing which analyses were assigned to each meta-analysis, surfacing eligible studies with zero selected analyses |
-| **Meta-analyses** | Inspecting one meta-analysis at a time: pooled contrasts, excluded analyses, and clusters |
-| **Feedback** | Viewing your agreement rates and disagreements grouped by criterion before amending |
+| **Feedback** | Viewing your agreement rates and disagreements grouped by criterion, adding general feedback, and finishing the review |
 
-Click **Help** in the top bar on any tab for a quick walkthrough of that view.
+Click **Help** in the top bar on any tab for a quick walkthrough of that view. To inspect one meta-analysis at a time—its pooled analyses and clusters—click it in the Report tab's table or map.
 
 **What counts as "Borderline"?** The review page surfaces decisions that a single different reading could flip—such as a study included while one criterion stayed unclear, a study excluded on a single criterion alongside an unclear one, or an analysis left out of a meta-analysis even though no criterion actually failed.
 
 ### Verdicts
 
-For each decision you inspect, press **A** (**Agree**) or **D** (**Disagree**). When you disagree, select which criterion the judge misapplied and optionally jot down how it should be worded. Verdicts don't overwrite judge decisions directly—to keep the review reproducible, your disagreements feed into a protocol amendment instead (see below).
+For each decision you inspect, press **A** (**Agree**) or **D** (**Disagree**). When you disagree, select which criterion the judge misapplied and optionally jot down how it should be worded. **Verdicts don't overwrite decisions directly**—they're feedback. To keep the review reproducible, your disagreements feed into proposed criteria edits that only take effect once you approve an amendment (see below).
 
 ### Parse flags
 
@@ -45,7 +44,7 @@ If a study's underlying input looks wrong—for example, merged analyses, a swap
 
 ### Finishing
 
-Click **Finish review** when you're done. That sends your structured findings back to the agent (agreement rates, disagreements grouped by criterion, and any parse flags) without altering any existing decisions in your review. If the agent runs another stage while the page is open, click **Reload**.
+Anything that isn't about a single decision or criterion—say, "the population rule feels too strict overall"—goes in the **General feedback** box on the **Feedback** tab. Click **Finish review** when you're done. That sends your structured findings back to the agent (agreement rates, disagreements grouped by criterion, your general feedback, and any parse flags) without altering any existing decisions in your review. If the agent runs another stage while the page is open, click **Reload**.
 
 ## Amending
 
@@ -57,4 +56,4 @@ When the entire review finishes, the agent offers to open the review page again.
 
 - **Report → Convergence maps & Study selection:** inspect the maps right at the top (overlay multiple meta-analyses if helpful), then scan the **Study selection** funnel. Every exclusion criterion shows how many papers it removed, and clicking any criterion drills straight into those studies.
 - **Report → "Worth a look":** surfaces only the automated checks that actually triggered, such as studies likely lost because full text or records were missing, one paper contributing an outsized share of a meta-analysis's analyses, or brain clusters driven by three or fewer studies.
-- **Meta-analyses tab:** lets you scan the exact contrast names pooled into each meta-analysis.
+- **One meta-analysis at a time** (from the Report's maps): lets you scan the exact contrast names pooled into each meta-analysis.
