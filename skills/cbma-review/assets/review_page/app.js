@@ -1313,7 +1313,9 @@ async function paneSelection(pane, it, ui) {
             h('td', {}, h('span', { class: 'chip ' + (c.include ? 'include' : 'exclude') }, c.include ? 'Include' : 'Exclude'),
               c.close ? h('span', { class: 'unsure tiny', title: CLOSE }, ' borderline') : null),
             h('td', { class: 'ids' }, c.deciding.filter((id) => !shared.includes(id)).map((id) => [critChip(id, texts(t)(id) || ''), ' '])),
-            h('td', {}, c.reason),
+            h('td', {}, c.reason,
+              c.instruction != null ? h('div', { class: 'small muted' }, 'Excluded by a review instruction',
+                c.instruction ? [': “', c.instruction, '”'] : ' (not quoted)') : null),
             h('td', { class: 'quick' }, c.verdict ? mark(c.verdict.verdict) : [
               h('button', { class: 'btn small good', title: `Agree: ${c.include ? 'include it in' : 'leave it out of'} ${t}`,
                 onclick: () => quickVerdict(aid, t, c, 'agree') }, '✓ Agree'),

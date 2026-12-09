@@ -422,6 +422,8 @@ class Snapshot:
                     cell["evidence"] = r["evidence"]
                     if r.get("evidence_match"):
                         cell["evidence_match"] = r["evidence_match"]
+                if r.get("excluded_by_instructions"):
+                    cell["instruction"] = r.get("instruction") or ""
                 cells[aid][target] = cell
         ft = self.decisions["fulltext"].get((pmid,)) or {}
         return {"pmid": pmid, "fulltext_reason": ft.get("reason"), "has_text": (self.rv.doc_dir(pmid) / "text.md").exists(),

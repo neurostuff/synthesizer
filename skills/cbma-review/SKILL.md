@@ -250,6 +250,14 @@ the pipeline.
      after the `neurostore` source) is a line in the defaults list, not a question.
 4. **Draft `review.yaml`.** The format is in `references/review-spec.md`, and
    `references/example-review.yaml` is a starting point.
+   - **Every include or exclude rule is a numbered criterion.** A rule the user gives
+     ("exclude regulation-versus-regulation contrasts", "require matched emotional
+     stimuli") becomes a global or local criterion, so each decision states it and the
+     review page can show it. `instructions` only say how to read the criteria
+     (definitions, what counts as a condition), plus a rule that depends on other
+     analyses, such as overlapping samples. A judge that excludes an analysis on an
+     instruction must quote it; see "Criteria versus instructions" in
+     `references/review-spec.md`.
    - **Dates:** no `date_from` or `date_to` unless the user asked for a range. Most
      reviews want every study; a cutoff matters mainly when reproducing or updating a
      published review. The draft's defaults say "all years".
@@ -667,6 +675,10 @@ A stage runner does these and reports them. Without one, do them yourself.
   - Open two extracted studies and compare them with their tables by eye.
 - **Selection:** confirm each meta-analysis has enough studies for a CBMA (usually at least
   17, and 10 as an absolute floor). Say so if a meta-analysis falls short.
+- **A decision that contradicts its own criteria** (left out although every criterion
+  passed, or kept although one failed) is a judge error, not a criteria problem. The
+  ledger rejects these at ingest, so the study is judged again. If you find one that got
+  through, report it with its count; do not propose an amendment for it.
 
 ## Finishing
 

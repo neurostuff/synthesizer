@@ -460,18 +460,32 @@ SEL_REC = {"analysis_id": "a1", "target": "patients_gt_controls", "include": Fal
 
 def test_an_analysis_excluded_by_review_instructions_is_flagged_not_rejected():
     """A review's instructions can exclude an analysis that no criterion fails — e.g. a subgroup
-    whose sample overlaps another analysis's. Only then: with no instructions in play, `include:
-    false` while every criterion passed is a contradiction in the judge's own output."""
-    errs, recs = ledger.validate_selection([SEL_REC], SEL_ITEM, SEL_TARGETS, [],
+    whose sample overlaps another analysis's — when the judge copies the instruction it applied.
+    Otherwise `include: false` while every criterion passed is a contradiction in the judge's own
+    output, rejected so the study is judged again."""
+    quoting = dict(SEL_REC, instruction="Experiments from one article must not overlap.")
+    errs, recs = ledger.validate_selection([quoting], SEL_ITEM, SEL_TARGETS, [],
                                            instructions="Experiments from one article must not overlap.")
     assert errs == [] and recs[0]["excluded_by_instructions"] is True
+    assert recs[0]["instruction"] == "Experiments from one article must not overlap."
+
+    # Instructions in the review but none quoted: the loophole a Codex judge used to drop
+    # fully eligible analyses on doubts no rule covered.
+    errs, recs = ledger.validate_selection([SEL_REC], SEL_ITEM, SEL_TARGETS, [],
+                                           instructions="Experiments from one article must not overlap.")
+    assert len(errs) == 1 and "copy the review instruction" in errs[0]
+    misquoted = dict(SEL_REC, instruction="Exclude anything that looks odd.")
+    errs, _ = ledger.validate_selection([misquoted], SEL_ITEM, SEL_TARGETS, [],
+                                        instructions="Experiments from one article must not overlap.")
+    assert len(errs) == 1
 
     errs, recs = ledger.validate_selection([SEL_REC], SEL_ITEM, SEL_TARGETS, [])
     assert len(errs) == 1 and "every criterion passed" in errs[0]
     assert "excluded_by_instructions" not in recs[0]
 
-    target = dict(SEL_TARGETS["patients_gt_controls"], instructions="No overlapping samples.")
-    errs, recs = ledger.validate_selection([SEL_REC], SEL_ITEM, {"patients_gt_controls": target}, [])
+    target = dict(SEL_TARGETS["patients_gt_controls"], instructions="No overlapping samples, please.")
+    quoting = dict(SEL_REC, instruction="no overlapping samples")
+    errs, recs = ledger.validate_selection([quoting], SEL_ITEM, {"patients_gt_controls": target}, [])
     assert errs == [] and recs[0]["excluded_by_instructions"] is True     # a target's own do as well
 
     kept = dict(SEL_REC, include=True, reason="I1 met.")

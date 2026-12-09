@@ -37,6 +37,8 @@ batch and your output combine them.
      its own criteria. The ledger then records it as excluded for having no eligible
      analysis.
    - Do not change the screening decision to anticipate this.
+   - An analysis excluded although its criteria all pass carries `instruction`, as in
+     selection.
 3. **If it is `exclude` or `incomplete`,** give no analysis decisions.
 
 ## Output
