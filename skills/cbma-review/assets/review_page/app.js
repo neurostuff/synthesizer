@@ -176,21 +176,30 @@ function verdictBar({ existing, criteria, texts, deciding, onSave, agreeLabel, o
     const keys = { a: () => save('agree'), d: disagree };
     const agreeText = agreeLabel || (outcome ? `Agree: ${outcome.agree.toLowerCase()}` : 'Agree');
     const disagreeText = outcome ? `Disagree: ${outcome.disagree.toLowerCase()}` : 'Disagree';
-    for (const k of ['Enter', 'Escape', '1', '2', '3', '4', '5', '6', '7', '8', '9']) delete S.keys[k];
+    for (const k of ['a', 'd', 'e', 'Enter', 'Escape', '1', '2', '3', '4', '5', '6', '7', '8', '9']) delete S.keys[k];
     delete S.keys.Submit;
-    if (!state.form) {
-      const why = `${existing && existing.criteria && existing.criteria.length ? ' (' + existing.criteria.join(', ') + ')' : ''}${existing && existing.note ? ': ' + existing.note : '.'}`;
-      const said = existing
-        ? h('span', { class: existing.verdict === 'agree' ? 'state-met' : 'state-not_met' },
-            existing.verdict === 'agree' ? (outcome ? `You agreed: ${outcome.agree.toLowerCase()}.` : 'You agreed.')
-              : (outcome ? `You disagreed: ${outcome.disagree.toLowerCase()}` : 'You disagreed') + why,
-            quick && existing.verdict === 'disagree' ? h('button', { class: 'btn link small', onclick: open }, existing.criteria.length || existing.note ? ' Change the reason' : ' Add a reason (optional)') : null)
-        : h('span', { class: 'muted' }, 'Was the judge right?');
-      set(box, h('div', { class: 'row' }, said, h('span', { class: 'spacer' }),
-        h('button', { class: 'btn good', title: outcome ? `The judge was right: ${outcome.agree.toLowerCase()}` : null, onclick: () => save('agree') }, agreeText, h('kbd', {}, 'A')),
-        h('button', { class: 'btn bad', title: outcome ? `The judge was wrong: it should be ${outcome.disagree.toLowerCase()}` : null, onclick: disagree }, disagreeText, h('kbd', {}, 'D'))),
+    if (!state.form && existing) {
+      // A saved verdict stays open to change until Finish review: say so, and name the two moves
+      // (edit the reason, or switch sides) rather than showing the first-time buttons again.
+      const agreed = existing.verdict === 'agree';
+      const why = `${existing.criteria && existing.criteria.length ? ' (' + existing.criteria.join(', ') + ')' : ''}${existing.note ? ': ' + existing.note : '.'}`;
+      const said = h('span', { class: agreed ? 'state-met' : 'state-not_met' },
+        agreed ? (outcome ? `You agreed: ${outcome.agree.toLowerCase()}.` : 'You agreed.')
+          : (outcome ? `You disagreed: ${outcome.disagree.toLowerCase()}` : 'You disagreed') + why);
+      const toAgree = h('button', { class: 'btn good', title: outcome ? `Change your verdict: the judge was right, ${outcome.agree.toLowerCase()}` : 'Change your verdict to agree', onclick: () => save('agree') },
+        outcome ? `Change to agree: ${outcome.agree.toLowerCase()}` : 'Change to agree', h('kbd', {}, 'A'));
+      const toDisagree = h('button', { class: 'btn bad', title: outcome ? `Change your verdict: it should be ${outcome.disagree.toLowerCase()}` : 'Change your verdict to disagree', onclick: disagree },
+        outcome ? `Change to disagree: ${outcome.disagree.toLowerCase()}` : 'Change to disagree', h('kbd', {}, 'D'));
+      const edit = h('button', { class: 'btn', title: 'Change the criterion or the note you gave', onclick: open },
+        quick && !(existing.criteria || []).length && !existing.note ? 'Add a reason' : 'Edit reason', h('kbd', {}, 'E'));
+      if (agreed) delete keys.a; else { delete keys.d; keys.e = open; }
+      set(box, h('div', { class: 'row' }, said, h('span', { class: 'spacer' }), agreed ? toDisagree : [edit, toAgree]),
         // A verdict is easily read as changing the decision (the Dec 9 testers did): it does not.
-        existing ? h('div', { class: 'tiny muted' }, 'Saved as feedback—decisions stay unchanged until you approve criteria edits after clicking Finish review.') : null);
+        h('div', { class: 'tiny muted' }, 'Saved as feedback. You can edit or change it until you click Finish review; the judges’ decisions stay unchanged until you approve criteria edits then.'));
+    } else if (!state.form) {
+      set(box, h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Was the judge right?'), h('span', { class: 'spacer' }),
+        h('button', { class: 'btn good', title: outcome ? `The judge was right: ${outcome.agree.toLowerCase()}` : null, onclick: () => save('agree') }, agreeText, h('kbd', {}, 'A')),
+        h('button', { class: 'btn bad', title: outcome ? `The judge was wrong: it should be ${outcome.disagree.toLowerCase()}` : null, onclick: disagree }, disagreeText, h('kbd', {}, 'D'))));
     } else {
       const note = h('textarea', { placeholder: 'What should it have decided, and why? (optional if you picked a criterion)' });
       note.value = state.note;
@@ -216,7 +225,8 @@ function verdictBar({ existing, criteria, texts, deciding, onSave, agreeLabel, o
         h('div', { class: 'picks' }, picks,
           state.all || shown.length === ids.length ? null : h('button', { class: 'btn link small', onclick: () => { state.all = true; draw(); } }, 'Another criterion…')), note,
         h('div', { class: 'row' },
-          h('button', { class: 'btn bad', onclick: () => save('disagree') }, outcome ? `Save: ${outcome.disagree.toLowerCase()}` : 'Save disagreement', h('kbd', {}, 'Enter')),
+          h('button', { class: 'btn bad', onclick: () => save('disagree') },
+            existing && existing.verdict === 'disagree' ? 'Save changes' : outcome ? `Save: ${outcome.disagree.toLowerCase()}` : 'Save disagreement', h('kbd', {}, 'Enter')),
           h('button', { class: 'btn', onclick: cancel }, 'Cancel', h('kbd', {}, 'Esc'))));
     }
     Object.assign(S.keys, keys);
@@ -510,7 +520,7 @@ function viewOverview(main) {
         nextDone ? 'Continue auditing decisions ›' : 'Audit decisions & give feedback ›')),
     h('p', { class: 'section-sub' }, nextDone
       ? 'Click Continue auditing decisions to pick up where you left off.'
-      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time. Your verdicts are feedback—decisions stay unchanged until you click Finish review and approve any proposed criteria edits.'),
+      : 'Click Audit decisions & give feedback to begin your review. You agree or disagree with the judges, one decision at a time, and can go back and change any verdict. Your verdicts are feedback—decisions stay unchanged until you click Finish review and approve any proposed criteria edits.'),
     prisma,
     rec ? h('p', { class: 'prisma-note' },
       `${plural(rec.judged_from_record, 'study was', 'studies were')} judged from NeuroStore's study record rather than the full article` +
@@ -1211,9 +1221,10 @@ async function paneScreening(pane, stage, it) {
   set(pane, read, verdictBar({
     existing: it.verdict, criteria: it.criteria, texts, deciding: it.deciding, outcome: outcomes(stage, it.decision),
     onSave: async (verdict, criteria, note) => {
+      const changing = !!it.verdict;
       it.verdict = await api('verdict', { stage, pmid: it.pmid, verdict, criteria, note });
       S.ovStale = true;
-      S.advance();
+      if (changing) render(); else S.advance();
     },
   }));
 }
@@ -1321,7 +1332,8 @@ async function paneSelection(pane, it, ui) {
             h('td', {}, c.reason,
               c.instruction != null ? h('div', { class: 'small muted' }, 'Excluded by a review instruction',
                 c.instruction ? [': “', c.instruction, '”'] : ' (not quoted)') : null),
-            h('td', { class: 'quick' }, c.verdict ? mark(c.verdict.verdict) : [
+            h('td', { class: 'quick' }, c.verdict ? [mark(c.verdict.verdict), ' ',
+              h('button', { class: 'btn link small', title: 'Edit or change your verdict on this cell', onclick: () => { ui.cell = [aid, t]; render(); } }, 'Change')] : [
               h('button', { class: 'btn small good', title: `Agree: ${c.include ? 'include it in' : 'leave it out of'} ${t}`,
                 onclick: () => quickVerdict(aid, t, c, 'agree') }, '✓ Agree'),
               h('button', { class: 'btn small bad', title: `Disagree: it should be ${c.include ? 'left out of' : 'included in'} ${t}`,
@@ -1357,10 +1369,10 @@ async function paneSelection(pane, it, ui) {
   } else if (cur) {
     const row = cellsOf(curAid), left = row.filter((c) => !c.verdict);
     const shared = outOfAll(curAid) ? sharedOut(curAid) : [];
-    const saveAll = async (verdict, picked, note) => {
+    const saveAll = async (verdict, picked, note, overwrite = false) => {
       for (const t of targets) {
         const c = cur[t];
-        if (!c || (verdict === 'agree' && c.verdict)) continue;
+        if (!c || (!overwrite && verdict === 'agree' && c.verdict)) continue;
         c.verdict = await api('verdict', { stage: 'selection', pmid: it.pmid, analysis_id: curAid, target: t, verdict, criteria: picked, note });
       }
       changed();
@@ -1371,7 +1383,7 @@ async function paneSelection(pane, it, ui) {
       // A shared criterion decides for every target, so one verdict covers them all.
       const criteria = Object.fromEntries(Object.entries(row[0].criteria).filter(([id]) => id.startsWith('G')));
       const existing = left.length ? null : (row.find((c) => c.verdict.verdict === 'disagree') || row[0]).verdict;
-      barEl = verdictBar({ existing, criteria, texts: (id) => all[id], deciding: shared, onSave: saveAll,
+      barEl = verdictBar({ existing, criteria, texts: (id) => all[id], deciding: shared, onSave: (v, picked, note) => saveAll(v, picked, note, true),
         outcome: { agree: 'Exclude from every meta-analysis', disagree: 'Include' }, quick: true });
     } else {
       const agree = () => saveAll('agree', [], '').catch((e) => banner(e.message));
@@ -1498,12 +1510,15 @@ async function viewTargets(main) {
   const barEl = cur ? verdictBar({
     existing: cur.a.verdict, criteria: cur.a.criteria, texts, deciding: [], outcome: outcomes('selection', true), quick: true,
     onSave: async (verdict, picked, note) => {
+      const changing = !!cur.a.verdict;
       cur.a.verdict = await api('verdict', { stage: 'selection', pmid: cur.s.pmid, analysis_id: cur.a.analysis_id, target: t.name, verdict, criteria: picked, note });
       delete S.detail['selection:' + cur.s.pmid];
       delete S.data.selection;
       S.ovStale = true;
-      const next = rows.slice(rows.indexOf(cur) + 1).find((r) => !r.a.verdict);
-      ui.row = next ? next.key : null;
+      if (!changing) {
+        const next = rows.slice(rows.indexOf(cur) + 1).find((r) => !r.a.verdict);
+        ui.row = next ? next.key : null;
+      }
       render();
     },
   }) : null;
