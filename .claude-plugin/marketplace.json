@@ -4,14 +4,12 @@
     "name": "Neurostuff"
   },
   "metadata": {
-    "description": "Evidence synthesis for neuroimaging: run auditable coordinate-based meta-analyses from search and screening through consensus brain maps.",
-    "version": "0.1.0"
+    "description": "Evidence synthesis for neuroimaging: run auditable coordinate-based meta-analyses from search and screening through consensus brain maps."
   },
   "plugins": [
     {
       "name": "synthesizer",
       "description": "Evidence synthesis for neuroimaging: run auditable coordinate-based meta-analyses from search and screening through consensus brain maps.",
-      "version": "0.1.0",
       "source": "./"
     }
   ]

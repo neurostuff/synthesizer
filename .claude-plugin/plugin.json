@@ -1,6 +1,5 @@
 {
   "name": "synthesizer",
-  "version": "0.1.0",
   "description": "Evidence synthesis for neuroimaging: run auditable coordinate-based meta-analyses from search and screening through consensus brain maps.",
   "author": {
     "name": "Neurostuff"
