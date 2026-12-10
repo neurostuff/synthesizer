@@ -19,7 +19,7 @@ You just need **one** coding agent you're signed into (not a plain chat window).
 
 === "Other agents"
 
-    **Antigravity**, **Cursor** and **Gemini CLI** also work, though we test Synthesizer most on Claude and Codex.
+    **Antigravity**, **Cursor** and **Gemini CLI** also work, though we test Synthesizer most on Claude and Codex. Experimental support for open-weights models via **OpenCode** is also available—see [Open-weights models](reference/open-weights.md).
 
 ## 1. Install
 
@@ -58,6 +58,7 @@ You just need **one** coding agent you're signed into (not a plain chat window).
       ```
     - **Cursor:** type `/add-plugin neurostuff/synthesizer` in Cursor's agent chat.
     - **Gemini CLI:** use the workspace setup below.
+    - **OpenCode:** use the workspace setup below (see [Open-weights models](reference/open-weights.md)).
 
 The first time you start a review, the agent sets up an isolated Python environment inside your folder automatically—you don't need to install Python packages upfront.
 

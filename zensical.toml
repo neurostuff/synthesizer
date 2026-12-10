@@ -30,6 +30,7 @@ nav = [
     { "review.yaml" = "reference/review-yaml.md" },
     { "Commands" = "reference/commands.md" },
     { "The review folder" = "reference/review-folder.md" },
+    { "Open-weights models" = "reference/open-weights.md" },
     { "Troubleshooting" = "reference/troubleshooting.md" },
   ] },
   { "Examples" = [
