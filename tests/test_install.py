@@ -119,6 +119,17 @@ def test_native_plugin_manifests_are_valid_and_consistent():
             assert any(p.get("name") == "synthesizer" for p in data["plugins"])
 
 
+def test_claude_plugin_has_no_version_so_every_push_is_an_update():
+    # Claude Code compares a pinned version string, not the commit: with "version" set, `claude
+    # plugin update` reports "already at the latest version" after a push and installs nothing.
+    # Without it, the plugin is versioned by commit SHA.
+    import json
+    plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
+    market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
+    assert "version" not in plugin
+    assert all("version" not in p for p in market["plugins"])
+
+
 def test_find_cli_falls_back_when_gui_path_is_stripped(tmp_path, monkeypatch):
     import importlib.util, os, stat, sys
     spec = importlib.util.spec_from_file_location("ledger_find_cli", ROOT / "skills/cbma-review/scripts/ledger.py")
