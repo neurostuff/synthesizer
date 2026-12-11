@@ -1,6 +1,6 @@
 ---
 name: neurostore
-description: Use NeuroStore (neurostore.org, the index behind Neurosynth Compose) as a review's search index, as the source of each study's activation coordinates, and as what the judges read, instead of searching all of PubMed, extracting coordinates from tables with judges, and screening each article's full text. Use when review.yaml sets search.neurostore, extraction.neurostore or a fulltext source of type neurostore, when the user wants to search NeuroStore, use its extracted coordinates or have judges read its extracted records, or to run the search or records step of such a review.
+description: Use NeuroStore (neurostore.org, the index behind Neurosynth Compose) as a review's search index, as the source of each study's activation coordinates, and as what the judges read, instead of searching all of PubMed, extracting coordinates from tables with judges, and screening each article's full text. Use when review.yaml sets search.neurostore, extraction.neurostore or a fulltext source of type neurostore, when the user wants to search NeuroStore, use its extracted coordinates or have judges read its extracted records, to run the search or records step of such a review, or to push a finished review to the user's Neurosynth Compose account.
 ---
 
 # NeuroStore: search index, coordinates and records
@@ -245,3 +245,60 @@ A comparison must use exactly the inputs of the run it is compared with.
 
 Either way the settings are part of `review.yaml`, so the registered protocol records
 which snapshot a review used.
+
+## Pushing a finished review to Neurosynth Compose
+
+`compose.py` puts a finished review in the user's Neurosynth Compose account as an
+ordinary, private project: a studyset linking the NeuroStore studies the review read, an
+annotation with a column per meta-analysis, every screened record in the project's PRISMA
+curation, and a specification per meta-analysis. `references/compose-push.md` says exactly
+what goes where.
+
+```bash
+PYTHON SKILLS/neurostore/scripts/compose.py status REVIEW            # ready? signed in? pushed already?
+PYTHON SKILLS/neurostore/scripts/compose.py login --start            # prints the sign-in link
+PYTHON SKILLS/neurostore/scripts/compose.py login --finish           # waits for the user's approval
+PYTHON SKILLS/neurostore/scripts/compose.py push REVIEW --dry-run    # what would be sent; sends nothing
+PYTHON SKILLS/neurostore/scripts/compose.py push REVIEW
+```
+
+**When.** After the maps are fitted and the results page is shown (`cbma-nimare`). It is
+the default for a review that reads NeuroStore's records (`status` reports `default:
+true`): offer it without being asked. For other reviews, push when the user asks.
+
+**Steps:**
+1. **`status REVIEW`.** If `declined` is true, don't offer again unless the user asks. If
+   `ready` is false, say why (`why`) and stop.
+2. **Say what will be sent, then ask once.** From `status`'s `plan`: the project's name,
+   that it is private, the number of records and studies, the meta-analyses, and that the
+   maps stay on this machine. If `as_your_own_version` is above zero, say that those
+   studies are added to NeuroStore as the user's own versions, and why. Offer: push,
+   not now, or never for this review (`compose.py decline REVIEW`).
+3. **Sign in, if `signed_in` is false.** Run `login --start`, give the user the link from
+   `open` and the code from `code`, and tell them to sign in to Neurosynth Compose there
+   and approve. Then run `login --finish`. Exit 3 with `waiting` means they have not
+   approved yet: ask, and run it again. Never ask for a password, a token or a key, and
+   never type one: the user signs in on Auth0's page. Then tell the user the `name` and
+   `email` it reports: the project will belong to that account, and only that account
+   can open it on Compose while it is private. A user with several Google accounts may
+   have approved with another one; `logout` and sign in again if so.
+4. **`push REVIEW`.** Give the user `url`. Report `studies.own_version` if it is above
+   zero and `no_longer_in_the_protocol` if it is not empty.
+
+**Maps and visibility are the user's decision.**
+- The project is private and the maps are held back unless the user says otherwise.
+- `--maps` uploads the maps. Compose stores them in a NeuroVault collection that is
+  public, whatever the project's visibility. Say so before using it.
+- `--public` makes the project public and uploads the maps. Use it only when the user
+  asks for a public project in so many words.
+
+**Failures.** Exit 4 is the platform refusing or failing: show `error`, then run the same
+push again, which continues from the last record it made. Exit 3 is a sign-in that
+expired: sign in again. Don't delete `REVIEW/compose/link.json` to "start clean": the
+next push would make a second project.
+
+**After an amendment,** export and fit the maps again, then push: the same project is
+updated.
+
+**Another deployment.** `--env staging` (before the subcommand) or
+`SYNTHESIZER_COMPOSE_ENV=staging` targets the staging platform; it has its own sign-in.

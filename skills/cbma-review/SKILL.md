@@ -720,7 +720,12 @@ Write the user one short message, in this order:
    - studies unavailable (no record or no text), and the option that would recover them;
    - points fitted as MNI for want of a stated space (the count);
    - meta-analyses skipped for too few studies.
-4. **One closing line** offering the review page for auditing, and, separately,
+4. **Neurosynth Compose, in a review that reads NeuroStore's records:** offer to put the
+   review in the user's Compose account as a private project (`neurostore` skill, "Pushing
+   a finished review to Neurosynth Compose"). It is the default there, so offer it without
+   being asked, once: say what is sent and that the maps stay on this machine, and ask the
+   user to sign in with the link the script prints. In other reviews, push only on request.
+5. **One closing line** offering the review page for auditing, and, separately,
    interpretation ("Want my reading of the maps?").
 
 Leave out costs, the stage runners' audit samples, commits and the list of files: say
@@ -755,6 +760,7 @@ decisions/<stage>.jsonl     accepted decisions (append-only; the ledger writes t
 analyses/<pmid>.json        accepted, verified coordinate extractions
 pilot/                      the user's review: feedback.jsonl, criterion_notes.jsonl, general_feedback.jsonl, parse_flags.jsonl, findings.md
 results/                    prisma.json, criteria.json, nimads/, meta/, report.html, parse_report.{json,md}
+compose/link.json           what a push to Neurosynth Compose made (compose.py writes it)
 ```
 
 ## Appendix: fallback without a judge CLI
