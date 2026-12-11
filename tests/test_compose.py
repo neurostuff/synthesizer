@@ -219,6 +219,22 @@ def test_every_record_is_placed_where_its_screening_stopped(finished):
     assert stub["abstractText"] == f"Abstract of {P0}."
 
 
+def test_the_review_tab_gets_every_judges_decision_with_its_reason(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    review = platform.last("POST", "compose", "projects")["provenance"]["synthesizerReview"]
+    assert review["schema"] == compose.REVIEW_SCHEMA and review["funnel"]["included"] == 2
+    abstract = review["stages"]["abstract"]
+    assert len(abstract["decisions"]) == 20                  # 10 of the 30 records were never judged
+    assert abstract["exclusions"][0] == {"criterion": "I2", "excluded": 14, "only_reason": 14}
+    excluded = next(d for d in abstract["decisions"] if d["decision"] == "exclude")
+    assert excluded["failed"] == ["I2"] and excluded["title"]
+    assert review["criteria"]["abstract"]["I2"] == "Task fMRI"
+    assert {t["name"] for t in review["targets"]} == {"food", "drug"}
+    # Selection decisions only for studies in the studyset, named as the studyset names them.
+    assert review["selections"] and {s["pmid"] for s in review["selections"]} <= {P0, P1}
+    assert all(isinstance(s["selected"], bool) and s["analysis"] for s in review["selections"])
+
+
 def test_a_gateway_route_never_leaves_with_the_judges_model():
     assert compose.judge_model({"judges": {"model": "@org-user-1234/claude-sonnet-5-5"}}) == "claude-sonnet-5-5"
 

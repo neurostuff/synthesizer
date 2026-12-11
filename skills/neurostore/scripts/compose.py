@@ -536,6 +536,89 @@ def build_curation(rv: "ledger.Review", in_studyset: set, snapshot: dict) -> dic
     }
 
 
+REVIEW_SCHEMA = 1
+QUOTE_LENGTH = 400        # characters kept of each quote
+QUOTES_PER_DECISION = 4
+
+
+def _clip(text, limit: int) -> Optional[str]:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
+
+
+def _quotes(decision: dict) -> List[dict]:
+    evidence = decision.get("evidence")
+    if isinstance(evidence, str):            # a selection decision quotes one passage
+        return [{"criterion": None, "quote": _clip(evidence, QUOTE_LENGTH)}] if evidence.strip() else []
+    return [{"criterion": e.get("criterion"), "quote": _clip(e.get("quote"), QUOTE_LENGTH)}
+            for e in (evidence or [])[:QUOTES_PER_DECISION] if isinstance(e, dict) and e.get("quote")]
+
+
+def build_review(rv: "ledger.Review", studyset: dict, counts: dict) -> dict:
+    """What Compose's Review tab shows: the protocol, where records were lost, and every judge's
+    decision with its reason and quotes. The judges' own words, not the user's audit, which stays
+    in the review folder. Kept compact: it rides in the project's provenance."""
+    criteria = {stage: dict(rv.criteria[stage]["criteria"]) for stage in ("abstract", "fulltext")}
+    selection = rv.criteria["selection"]
+    targets = selection["payload"]["targets"]
+    meta_specs = _meta_specs(rv.spec)
+
+    def exclusions(stage: str, decisions: dict) -> List[dict]:
+        n, alone, none = {}, {}, 0
+        for d in decisions.values():
+            if d.get("decision") != "exclude":
+                continue
+            failed = _failed(d)
+            for c in failed:
+                n[c] = n.get(c, 0) + 1
+            if len(failed) == 1:
+                alone[failed[0]] = alone.get(failed[0], 0) + 1
+            none += not failed
+        rows = [{"criterion": c, "excluded": k, "only_reason": alone.get(c, 0)}
+                for c, k in sorted(n.items(), key=lambda kv: -kv[1])]
+        if none:
+            rows.append({"criterion": None, "excluded": none, "only_reason": 0})
+        return rows
+
+    def study(pmid: str) -> dict:
+        r = rv.records.get(pmid) or {}
+        return {"pmid": pmid, "title": r.get("title"), "year": r.get("year"), "journal": r.get("journal")}
+
+    stages = {}
+    for stage in ("abstract", "fulltext"):
+        decided = rv.valid_decisions(stage)
+        stages[stage] = {
+            "exclusions": exclusions(stage, decided),
+            "decisions": [dict(study(k[0]), decision=d.get("decision"), failed=_failed(d),
+                               unclear=[c for c, v in (d.get("criteria") or {}).items() if v == "unclear"],
+                               reason=_clip(d.get("reason"), 600), quotes=_quotes(d))
+                          for k, d in sorted(decided.items(), key=lambda kv: (len(kv[0][0]), kv[0][0]))],
+        }
+
+    names = {a["id"]: a.get("name") or a["id"] for s in studyset.get("studies") or [] for a in s.get("analyses") or []}
+    in_studyset = {str(s.get("pmid") or s["id"]) for s in studyset.get("studies") or []}
+    selections = [{"pmid": pmid, "analysis": names.get(aid, aid), "target": target,
+                   "selected": str(d.get("include")).lower() == "true", "failed": _failed(d),
+                   "reason": _clip(d.get("reason"), 400), "quotes": _quotes(d)}
+                  for (pmid, aid, target), d in sorted(rv.valid_decisions("selection").items())
+                  if pmid in in_studyset]
+    search = rv.spec.get("search") or {}
+    return {
+        "schema": REVIEW_SCHEMA,
+        "objective": " ".join(str(rv.spec.get("objective") or "").split()) or None,
+        "search": {"source": "neurostore" if "neurostore" in search else "pubmed",
+                   "query": search.get("query") or (search.get("neurostore") or {}).get("query"),
+                   "date_from": search.get("date_from"), "date_to": search.get("date_to")},
+        "criteria": {**criteria, "selection_global": dict(selection["criteria"]),
+                     "selection_targets": {t: dict(v.get("criteria") or {}) for t, v in targets.items()}},
+        "targets": [{"name": t, "description": (meta_specs.get(t) or {}).get("description") or ""} for t in targets],
+        "funnel": counts,
+        "stages": stages,
+        "studies": {pmid: study(pmid)["title"] for pmid in sorted(in_studyset)},
+        "selections": selections,
+    }
+
+
 def _files(folder: Path) -> dict:
     if not folder.is_dir():
         return {"maps": [], "cluster_tables": [], "diagnostic_tables": []}
@@ -640,6 +723,7 @@ def build_plan(review: Path) -> dict:
         "description": " ".join(str(rv.spec.get("objective") or "").split()),
         "records_mode": bool(ledger.text_records(rv.spec)),
         "studies": studies, "notes": notes, "meta_analyses": metas, "curation": curation, "origin": origin,
+        "review_document": build_review(rv, studyset, counts),
         "pending": {s: (status.get(k) or {}).get("pending", 0) for s, k in
                     (("abstract", "abstract_screening"), ("fulltext", "fulltext_screening"))},
     }
@@ -775,6 +859,8 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
                                "studyStatusList": [{"id": i, "status": "completed"} for i in study_ids]},
         "metaAnalysisMetadata": {"canEditMetaAnalyses": True},
         "origin": origin,
+        # Read by Compose's Review tab; Compose keeps provenance keys it does not know.
+        "synthesizerReview": plan["review_document"],
     }
     project = {"provenance": provenance, "neurostore_studyset_id": link["studyset_id"],
                "neurostore_annotation_id": link["annotation_id"]}
