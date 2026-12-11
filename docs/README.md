@@ -9,33 +9,12 @@ hide:
 
 Synthesizer runs a *coordinate-based meta-analysis* inside your coding agent—Claude, Codex, or Gemini. Describe your question, refine the criteria together, and let parallel judges screen studies and select analyses to produce consensus brain maps.
 
-<div class="syn-showcase" aria-label="Preview of Synthesizer outputs">
-  <div class="syn-stage">
-    <figure class="syn-slide is-active" aria-hidden="false">
-      <img src="assets/results-overlay.png" alt="Multi-map NiiVue overlay of down-regulation, up-regulation, and maintain meta-analyses in emotion regulation" loading="eager">
-    </figure>
-    <figure class="syn-slide" aria-hidden="true">
-      <img src="assets/agent-chat.png" alt="Mock conversation with a coding agent planning the emotion regulation meta-analysis" loading="eager">
-    </figure>
-    <figure class="syn-slide" aria-hidden="true">
-      <img src="assets/review-page-decision.png" alt="Decision audit view showing highlighted evidence quotes and Agree/Disagree controls" loading="eager">
-    </figure>
-  </div>
-  <div class="syn-tabs" role="tablist" aria-label="Preview views">
-    <button type="button" class="syn-tab is-active" role="tab" aria-selected="true">
-      <span class="syn-tab-title">Consensus maps</span>
-      <span class="syn-tab-bar" aria-hidden="true"></span>
-    </button>
-    <button type="button" class="syn-tab" role="tab" aria-selected="false">
-      <span class="syn-tab-title">Agent chat</span>
-      <span class="syn-tab-bar" aria-hidden="true"></span>
-    </button>
-    <button type="button" class="syn-tab" role="tab" aria-selected="false">
-      <span class="syn-tab-title">Decision audit</span>
-      <span class="syn-tab-bar" aria-hidden="true"></span>
-    </button>
-  </div>
-</div>
+<figure class="syn-video">
+  <video controls playsinline preload="metadata" poster="assets/synthesizer-intro-poster.png" aria-label="Synthesizer overview video (2 minutes 25 seconds)">
+    <source src="assets/synthesizer-intro.mp4" type="video/mp4">
+    <p>Your browser does not support embedded video. <a href="assets/synthesizer-intro.mp4">Download the overview video (MP4)</a>.</p>
+  </video>
+</figure>
 
 ## How a review runs
 
