@@ -1,0 +1,341 @@
+"""compose.py: push a finished review to Neurosynth Compose. The platform and Auth0 are faked."""
+
+import base64
+import importlib.util
+import json
+import stat
+import sys
+import urllib.parse
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).parent))
+from test_review_page import review  # noqa: E402,F401  (30 records, 2 included studies, targets food and drug)
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+compose = load("compose", ROOT / "skills/neurostore/scripts/compose.py")
+P0, P1 = "10000000", "10000001"
+
+
+def jwt(sub="auth0|user", name="Ada"):
+    body = base64.urlsafe_b64encode(json.dumps({"sub": sub, compose.NAME_CLAIM: name}).encode()).decode().rstrip("=")
+    return f"h.{body}.s"
+
+
+class Platform:
+    """Auth0, NeuroStore and Compose in memory. Every request is recorded as (method, service, path)."""
+
+    def __init__(self):
+        self.calls, self.bodies, self.records = [], [], {}
+        self.n = 0
+        self.pending_polls = 0
+        self.fail = {}                                  # (method, path prefix) -> status, once
+        self.unauthorized_once = False
+        self.live = {"V0": ["0", "1", "2", "9"]}        # NeuroStore's study versions and their analyses
+        self.uploads = []
+        self.refreshes = 0
+
+    def _new(self, kind, body):
+        self.n += 1
+        record = dict(body, id=f"{kind}{self.n}")
+        self.records[record["id"]] = record
+        return record
+
+    def __call__(self, method, url, data, headers):
+        parts = urllib.parse.urlsplit(url)
+        env = compose.ENVIRONMENTS["production"]
+        if url.startswith(env["auth"]) and parts.path == "/userinfo":
+            self.calls.append((method, "auth", parts.path))
+            return 200, json.dumps({"sub": "auth0|user", "email": "ada@example.org"}).encode()
+        if url.startswith(env["auth"]):
+            form = dict(urllib.parse.parse_qsl(data.decode()))
+            self.calls.append((method, "auth", parts.path))
+            if parts.path == "/oauth/device/code":
+                assert form["audience"] == env["audience"] and "write" in form["scope"] and form["client_id"] == "cid"
+                return 200, json.dumps({"device_code": "dc", "user_code": "ABCD-EFGH", "interval": 0, "expires_in": 900,
+                                        "verification_uri": "https://a/activate",
+                                        "verification_uri_complete": "https://a/activate?user_code=ABCD-EFGH"}).encode()
+            if parts.path == "/oauth/revoke":
+                return 200, b""
+            if form["grant_type"] == "refresh_token":
+                self.refreshes += 1
+                return 200, json.dumps({"access_token": jwt(), "refresh_token": f"r{self.refreshes}", "expires_in": 3600}).encode()
+            if self.pending_polls:
+                self.pending_polls -= 1
+                return 403, json.dumps({"error": "authorization_pending"}).encode()
+            return 200, json.dumps({"access_token": jwt(), "refresh_token": "r0", "expires_in": 3600,
+                                    "scope": "openid read write offline_access"}).encode()
+        service = "store" if url.startswith(env["store"]) else "compose"
+        path = parts.path[len(urllib.parse.urlsplit(env[service]).path):].strip("/")
+        self.calls.append((method, service, path))
+        assert headers["Authorization"].startswith("Bearer h.")
+        if self.unauthorized_once:
+            self.unauthorized_once = False
+            return 401, b"{}"
+        for (m, prefix), status in list(self.fail.items()):
+            if m == method and path.startswith(prefix):
+                del self.fail[(m, prefix)]
+                return status, json.dumps({"detail": "boom"}).encode()
+        if headers.get("Content-Type", "").startswith("multipart/"):
+            self.uploads.append((path, data))
+            return 200, json.dumps({"id": path.split("/")[-1]}).encode()
+        body = json.loads(data) if data else None
+        self.bodies.append((method, service, path, body))
+        kind, _, rid = path.partition("/")
+        if method == "GET":
+            if kind == "studies" and rid in self.live:
+                return 200, json.dumps({"id": rid, "analyses": self.live[rid]}).encode()
+            return (200, json.dumps(self.records[rid]).encode()) if rid in self.records else (404, b"{}")
+        if method == "PUT":
+            self.records[rid].update(body)
+            return 200, json.dumps(self.records[rid]).encode()
+        if kind == "studies":
+            body = dict(body, analyses=[dict(a, id=f"an{self.n}-{i}") for i, a in enumerate(body["analyses"])])
+        return 200, json.dumps(self._new(kind, body)).encode()
+
+    def made(self, method, service, kind):
+        return [c for c in self.calls if c[0] == method and c[1] == service and c[2].split("/")[0] == kind]
+
+    def last(self, method, service, kind):
+        return [b for b in self.bodies if b[0] == method and b[1] == service and b[2].split("/")[0] == kind][-1][3]
+
+
+@pytest.fixture
+def platform(monkeypatch, tmp_path):
+    fake = Platform()
+    monkeypatch.setattr(compose.Http, "_open", lambda self, method, url, data, headers: fake(method, url, data, headers))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("SYNTHESIZER_COMPOSE_CLIENT_ID", "cid")
+    monkeypatch.delenv("SYNTHESIZER_COMPOSE_ENV", raising=False)
+    return fake
+
+
+@pytest.fixture
+def api(platform):
+    tokens = compose.Tokens(compose.environment())
+    tokens.start()
+    assert tokens.finish(sleep=lambda s: None)
+    return compose.Api(compose.environment(), tokens)
+
+
+@pytest.fixture
+def finished(review):
+    """The fixture review with an export: P0 read from NeuroStore (3 analyses), P1 extracted by judges."""
+    names = ["food > neutral", "drug > neutral", "food > neutral, obese"]
+    points = [{"coordinates": [1, 2, 3], "space": "MNI", "values": []}] * 2
+    nimads = review / "results" / "nimads"
+    nimads.mkdir(parents=True)
+    (nimads / "studyset.json").write_text(json.dumps({"protocol": {"version": None}, "studies": [
+        {"id": P0, "pmid": P0, "name": f"Paper {P0}", "year": 2010, "authors": "Doe J", "publication": "J",
+         "analyses": [{"id": f"{P0}-{i}", "name": n, "points": points} for i, n in enumerate(names)]},
+        {"id": P1, "pmid": P1, "name": f"Paper {P1}", "year": 2010, "authors": "Roe R", "publication": "J",
+         "analyses": [{"id": f"{P1}-0", "name": "rest > task", "points": points}]}]}))
+    (nimads / "annotation.json").write_text(json.dumps({"notes": [
+        {"analysis_id": f"{P0}-0", "note": {"food": True, "drug": False}},
+        {"analysis_id": f"{P0}-1", "note": {"food": False, "drug": True}},
+        {"analysis_id": f"{P0}-2", "note": {"food": True, "drug": False}},
+        {"analysis_id": f"{P1}-0", "note": {"food": False, "drug": False}}]}))
+    (review / "neurostore").mkdir()
+    (review / "neurostore" / "analyses.json").write_text(json.dumps({"schema": 1, "studies": {P0: {
+        "pmid": P0, "base_study_id": "B0", "version_id": "V0",
+        "analyses": [{"neurostore_id": str(i), "name": n} for i, n in enumerate(names)]}}}))
+    accepted = review / "analyses" / f"{P0}.json"
+    accepted.write_text(json.dumps(dict(json.loads(accepted.read_text()), agent="neurostore")))
+    food = review / "results" / "meta" / "food"
+    food.mkdir(parents=True)
+    (food / "z_corr-FDR_method-indep.nii.gz").write_bytes(b"map")
+    (food / "z_corr-FDR_method-indep_tab-clust.tsv").write_text("Cluster ID\tX\tY\tZ\n")
+    (food / "summary.json").write_text(json.dumps({"estimator": "ale", "corrector": "montecarlo", "studies": 1, "analyses": 2}))
+    (food / "boilerplate.txt").write_text("An ALE meta-analysis was performed.")
+    return review
+
+
+def test_sign_in_is_a_link_the_user_opens_and_the_token_is_kept_private(platform):
+    tokens = compose.Tokens(compose.environment())
+    pending = tokens.start()
+    assert pending["verification_uri_complete"].endswith("ABCD-EFGH")
+    platform.pending_polls = 2
+    assert tokens.finish(sleep=lambda s: None)["access_token"]
+    who = tokens.identity()
+    assert who["signed_in"] and who["name"] == "Ada" and who["user"] == "auth0|user"
+    assert who["email"] == "ada@example.org"       # which of the user's accounts approved the link
+    assert stat.S_IMODE(tokens.path.stat().st_mode) == 0o600
+    assert not tokens.pending_path.exists()
+
+
+def test_an_unapproved_sign_in_is_reported_as_waiting_not_as_failed(platform):
+    tokens = compose.Tokens(compose.environment())
+    tokens.start()
+    platform.pending_polls = 99
+    assert tokens.finish(wait=0, sleep=lambda s: None) is None
+    assert tokens.pending_path.exists() and not tokens.identity()["signed_in"]
+
+
+def test_an_expired_token_is_refreshed_and_the_rotated_refresh_token_kept(platform, api):
+    state = json.loads(api.tokens.path.read_text())
+    api.tokens.path.write_text(json.dumps(dict(state, expires_at=0)))
+    api.tokens.access_token()
+    assert platform.refreshes == 1 and json.loads(api.tokens.path.read_text())["refresh_token"] == "r1"
+
+
+def test_without_a_sign_in_the_push_says_so(platform, finished):
+    assert compose.main(["push", str(finished)]) == 3
+    assert not compose.link_path(finished).exists()
+
+
+def test_a_review_without_an_export_is_not_ready(platform, review):
+    with pytest.raises(compose.NotReady, match="no export"):
+        compose.build_plan(review)
+
+
+def test_every_record_is_placed_where_its_screening_stopped(finished):
+    plan = compose.build_plan(finished)
+    columns = {c["name"]: c["stubStudies"] for c in plan["curation"]["columns"]}
+    assert list(columns) == list(compose.PRISMA_COLUMNS)
+    assert sum(len(v) for v in columns.values()) == 30
+    assert [s["pmid"] for s in columns["Included"]] == [P0, P1]
+    # 10 never judged; 14 excluded at the abstract; 2 passed it without a text; 2 excluded at full text.
+    assert len(columns["Identification"]) == 10 and all(s["exclusionTag"] is None for s in columns["Identification"])
+    assert len(columns["Screening"]) == 14
+    assert {s["exclusionTag"] for s in columns["Screening"]} == {"synthesizer_abstract_I2"}
+    tags = [s["exclusionTag"] for s in columns["Eligibility"]]
+    assert tags.count(compose.TAG_NOT_RETRIEVED["id"]) == 2 and "synthesizer_fulltext_I2" in tags
+    screening = {t["id"]: t["label"] for t in plan["curation"]["prismaConfig"]["screening"]["exclusionTags"]}
+    assert screening["synthesizer_abstract_I2"] == "Not met: Task fMRI"
+    assert plan["origin"]["counts"] == {"records": 30, "pending": 10, "excluded_abstract": 14, "not_retrieved": 2,
+                                        "excluded_fulltext": 2, "no_coordinates": 0, "included": 2}
+    stub = columns["Included"][0]
+    assert stub["neurostoreId"] == "B0" and stub["identificationSource"] == compose.SOURCE_PUBMED
+    assert stub["abstractText"] == f"Abstract of {P0}."
+
+
+def test_a_gateway_route_never_leaves_with_the_judges_model():
+    assert compose.judge_model({"judges": {"model": "@org-user-1234/claude-sonnet-5-5"}}) == "claude-sonnet-5-5"
+
+
+def test_a_push_links_neurostores_studies_and_makes_a_private_labelled_project(platform, api, finished):
+    out = compose.push(finished, api, log=lambda m: None)
+    assert out["studies"] == {"linked": 1, "own_version": 1} and out["maps"] == "held" and not out["public"]
+
+    # P0 is linked as it stands; P1, which judges extracted, becomes a study version of the user's own.
+    own = platform.last("POST", "store", "studies")
+    assert own["pmid"] == P1 and [a["name"] for a in own["analyses"]] == ["rest > task"]
+    studyset = platform.last("POST", "store", "studysets")
+    assert studyset["studies"][0] == "V0" and len(studyset["studies"]) == 2
+
+    # Every analysis of every study has a note, including the one NeuroStore holds and the review never read.
+    notes = {n["analysis"]: n["note"] for n in platform.last("PUT", "store", "annotations")["notes"]}
+    assert notes["0"] == {"food": True, "drug": False} and notes["1"] == {"food": False, "drug": True}
+    assert notes["9"] == {"food": False, "drug": False} and len(notes) == 5
+
+    project = platform.last("POST", "compose", "projects")
+    assert project["public"] is False and project["type"] == "CBMA" and project["tags"] == ["Synthesizer"]
+    provenance = project["provenance"]
+    assert provenance["origin"]["source"] == "synthesizer" and provenance["origin"]["maps"] == "held"
+    assert provenance["metaAnalysisMetadata"] == {"canEditMetaAnalyses": True}
+    assert provenance["extractionMetadata"]["studyStatusList"][0] == {"id": "V0", "status": "completed"}
+    assert provenance["curationMetadata"]["prismaConfig"]["isPrisma"] is True
+
+    specs = [b[3] for b in platform.bodies if b[:3] == ("POST", "compose", "specifications")]
+    assert [s["filter"] for s in specs] == ["food", "drug"]
+    assert specs[0]["estimator"]["type"] == "ALE" and specs[0]["corrector"] == {"type": "FWECorrector", "args": {"method": "montecarlo"}}
+    assert specs[1]["estimator"]["type"] == "MKDADensity" and specs[1]["corrector"]["type"] == "FDRCorrector"
+    assert len(platform.made("POST", "compose", "meta-analyses")) == 2
+    # Held: no result and no file leaves the machine.
+    assert not platform.made("POST", "compose", "meta-analysis-results") and not platform.uploads
+
+    link = json.loads(compose.link_path(finished).read_text())
+    assert link["project_id"] == out["project_id"] and link["url"].endswith(f"/projects/{out['project_id']}/meta-analyses")
+
+
+def test_a_second_push_updates_the_same_project_and_creates_nothing(platform, api, finished):
+    first = compose.push(finished, api, log=lambda m: None)
+    posts = [c for c in platform.calls if c[0] == "POST"]
+    second = compose.push(finished, api, log=lambda m: None)
+    assert [c for c in platform.calls if c[0] == "POST"] == posts
+    assert second["project_id"] == first["project_id"] and second["meta_analyses"] == first["meta_analyses"]
+    assert len(json.loads(compose.link_path(finished).read_text())["pushes"]) == 2
+    # The update leaves the name and visibility alone: they are the user's to change on Compose.
+    assert set(platform.last("PUT", "compose", "projects")) == {"provenance", "neurostore_studyset_id", "neurostore_annotation_id"}
+
+
+def test_a_push_that_failed_half_way_continues_from_what_it_made(platform, api, finished):
+    platform.fail[("POST", "projects")] = 503
+    with pytest.raises(compose.ComposeError, match="503"):
+        compose.push(finished, api, log=lambda m: None)
+    link = json.loads(compose.link_path(finished).read_text())
+    assert link["studyset_id"] and link["annotation_id"] and "project_id" not in link
+    out = compose.push(finished, api, log=lambda m: None)
+    assert out["pushed"]
+    assert len(platform.made("POST", "store", "studysets")) == 1 and len(platform.made("POST", "store", "studies")) == 1
+
+
+def test_a_study_neurostore_changed_since_the_review_becomes_the_users_own_version(platform, api, finished):
+    platform.live["V0"] = ["0", "2"]                    # analysis 1, which the review selected, is gone
+    out = compose.push(finished, api, log=lambda m: None)
+    assert out["studies"] == {"linked": 0, "own_version": 2}
+    made = [b[3] for b in platform.bodies if b[:3] == ("POST", "store", "studies")]
+    assert {m["pmid"] for m in made} == {P0, P1}
+    changed = next(m for m in made if m["pmid"] == P0)
+    assert len(changed["analyses"]) == 3 and "changed" in changed["metadata"]["synthesizer"]["reason"]
+    assert "V0" not in platform.last("POST", "store", "studysets")["studies"]
+
+
+def test_maps_leave_only_when_asked_and_only_once_per_version(platform, api, finished):
+    out = compose.push(finished, api, maps=True, log=lambda m: None)
+    assert out["maps"] == "uploaded"
+    # Only food has maps; drug was not fitted.
+    assert len(platform.made("POST", "compose", "meta-analysis-results")) == 1 and len(platform.uploads) == 1
+    path, data = platform.uploads[0]
+    assert b'name="statistical_maps"; filename="z_corr-FDR_method-indep.nii.gz"' in data
+    assert b'name="cluster_tables"' in data and b"An ALE meta-analysis was performed." in data
+    # The result names the snapshots of the studyset and annotation it was run on.
+    result = platform.last("POST", "compose", "meta-analysis-results")
+    assert platform.records[result["snapshot_studyset_id"]]["neurostore_id"] == out["studyset_id"]
+    assert platform.records[result["snapshot_annotation_id"]]["neurostore_id"] == out["annotation_id"]
+    compose.push(finished, api, maps=True, log=lambda m: None)
+    assert len(platform.uploads) == 1
+
+
+def test_a_public_push_uploads_maps_and_says_so_in_the_plan(platform, api, finished):
+    plan = compose.describe(compose.build_plan(finished), {}, public=True, maps=True)
+    assert plan["project"]["visibility"] == "public"
+    assert [m["maps"] for m in plan["meta_analyses"]] == ["uploaded to NeuroVault, public", "none fitted"]
+    out = compose.push(finished, api, public=True, log=lambda m: None)
+    assert out["public"] and out["maps"] == "uploaded" and platform.last("POST", "compose", "projects")["public"] is True
+
+
+def test_a_rejected_token_is_refreshed_once_and_the_request_repeated(platform, api, finished):
+    platform.unauthorized_once = True
+    assert compose.push(finished, api, log=lambda m: None)["pushed"]
+    assert platform.refreshes == 1
+
+
+def test_status_and_decline_are_kept_beside_the_review_not_in_its_protocol(platform, finished, capsys):
+    before = (finished / "review.yaml").read_text()
+    assert compose.main(["status", str(finished)]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["ready"] and not status["pushed"] and not status["signed_in"] and status["default"] is False
+    assert compose.main(["decline", str(finished)]) == 0
+    capsys.readouterr()
+    assert compose.main(["status", str(finished)]) == 0
+    assert json.loads(capsys.readouterr().out)["declined"] is True
+    assert (finished / "review.yaml").read_text() == before
+
+
+def test_the_dry_run_sends_nothing(platform, finished, capsys):
+    assert compose.main(["push", str(finished), "--dry-run"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["dry_run"] and plan["studies"] == {"in_studyset": 2, "linked_to_neurostore": 1, "as_your_own_version": 1,
+                                                   "own_version_pmids": [P1]}
+    assert platform.calls == [] and not compose.link_path(finished).exists()

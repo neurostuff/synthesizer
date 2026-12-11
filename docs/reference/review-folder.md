@@ -41,6 +41,8 @@ REVIEW/
     meta/<meta-analysis>/            NiMARE NIfTI maps and summary.json
     report.html               self-contained interactive NiiVue results page
     parse_report.{json,md}    side-by-side NeuroStore parse report (optional)
+  compose/
+    link.json                 the Neurosynth Compose project this review was pushed to (optional)
 ```
 
 ## What you may touch
@@ -51,6 +53,7 @@ REVIEW/
 | `pilot/` | Update through the review page or `pilot.py` rather than editing JSONL by hand. |
 | `results/` | Regenerate via `export`, `run_meta.py`, or `report.py`; hand edits get overwritten. |
 | `decisions/`, `analyses/`, `protocol/` | **Don't edit.** `ledger.py` is the only valid writer, and manual edits break the audit trail. |
+| `compose/link.json` | **Don't edit or delete.** It ties the review to its Neurosynth Compose project; without it the next push makes a second project. |
 | `work/` | Leave intact—it holds the complete raw record of every judge call. |
 | `neurostore/features.json` | Deleting this file forces a fresh fetch of NeuroStore features; any changed study record will re-open only that study's decisions. |
 | `fulltext/raw/` | Safe to delete to free disk space, though re-running retrieval will download PMC files again. |

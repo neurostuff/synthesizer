@@ -29,6 +29,7 @@ Always run scripts from your workspace root using the workspace's isolated Pytho
 | Separate stages (full-text modes) | `run_stage.py --stage fulltext`, then `ledger.py import-analyses` or `run_stage.py --stage extraction`, then `run_stage.py --stage selection` |
 | Inspect decisions in browser | `review_page.py` |
 | Export, fit maps & build report | `ledger.py export`, `run_meta.py`, `report.py` |
+| Put the review in your Neurosynth Compose account | `compose.py login`, `compose.py push` |
 
 ## cbma-review/scripts/bootstrap.py
 
@@ -153,6 +154,21 @@ Terminal and chat fallback when you can't open a browser, and also how the agent
 ## cbma-nimare/scripts/run_meta.py
 
 `run_meta.py REVIEW [--targets NAME ...] [--estimator mkdadensity|ale|kda] [--corrector fdr|montecarlo|bonferroni] [--min-studies 10] [--unknown-space mni|exclude] [--output-dir results/meta]` runs one NiMARE meta-analysis per target from the exported NiMADS files, reading defaults from `review.yaml` `meta:`.
+
+## neurostore/scripts/compose.py
+
+Puts a finished review in your Neurosynth Compose account as a project. See [Your project on Neurosynth Compose](../guide/results.md#your-project-on-neurosynth-compose).
+
+| Command | What it does |
+|---|---|
+| `compose.py login` | Opens the Neurosynth Compose sign-in page in your browser and waits for your approval. `--start` only prints the link; `--finish` waits for a sign-in started that way; `--no-browser` prints the link instead of opening it. |
+| `compose.py whoami` | Shows whether you are signed in, and as whom |
+| `compose.py logout` | Revokes the sign-in and removes it from this computer |
+| `compose.py status REVIEW` | Says whether the review can be pushed, whether it was, and what a push would send |
+| `compose.py push REVIEW` | Creates the project, or updates it if the review was pushed before. `--dry-run` sends nothing and lists what would be sent. `--public` makes the project public. `--maps` uploads the maps, which Compose stores in a public NeuroVault collection; `--no-maps` holds them back. |
+| `compose.py decline REVIEW` | Records that you don't want this review pushed, so the agent stops offering |
+
+`compose.py --env staging ...` targets the staging platform.
 
 ## cbma-nimare/scripts/report.py
 

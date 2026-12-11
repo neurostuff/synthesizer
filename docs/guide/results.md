@@ -21,6 +21,29 @@ When fitting finishes, the agent opens the interactive **results page** in your 
 
 Open the saved HTML file in your regular browser (rather than a built-in IDE or agent preview pane, which often disables the interactive brain viewer) with an internet connection so the viewer loads. If the viewer can't load, the page explains why.
 
+## Your project on Neurosynth Compose
+
+A review that reads NeuroStore's records can be put in your [Neurosynth Compose](https://compose.neurosynth.org) account as a project. The agent offers this once the maps are done; in other reviews, ask for it ("push this to Neurosynth Compose").
+
+**Signing in.** The agent gives you a link. Open it, sign in to Neurosynth Compose as you usually do, and approve. You never type a password or a key into the agent. The sign-in lets the agent read and change your own records only, and you can end it at any time ("sign out of Neurosynth Compose").
+
+**What you get.** An ordinary project, listed with your others and private:
+
+- **Curation:** every record the review found, in the PRISMA columns, each excluded record with the criterion that excluded it. Compose's PRISMA diagram shows the review's counts.
+- **Extraction:** a studyset of the included studies, linked to NeuroStore's own copies, and an annotation with one column per meta-analysis saying which analyses it includes.
+- **Meta-analyses:** one per meta-analysis of the review, with the estimator and corrector that were used.
+
+From there you can do what you can with any Compose project: add a specification with another estimator, run it on Compose, or make the project public.
+
+**What stays on your computer.**
+
+- **The maps,** while the project is private. Compose stores maps on NeuroVault in a collection that anyone can see, so they are uploaded only if you ask ("upload the maps too") or make the project public.
+- **The judges' reasons and quotes, and your audit.** Compose has no place for them yet; they stay in the review folder and on the review page.
+
+**A study that is not in NeuroStore as the review used it** (its coordinates were extracted by judges, or NeuroStore's copy changed after the review read it) is added to NeuroStore as your own version of that study, as Compose does when you edit a study yourself. The agent tells you how many before it pushes.
+
+**After an amendment,** push again: the same project is updated. Nothing is ever deleted from your account by a push.
+
 ## Exported files
 
 Everything lives under `results/` inside your review folder:
