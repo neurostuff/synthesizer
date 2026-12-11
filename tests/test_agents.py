@@ -47,6 +47,58 @@ def test_install_copies_the_agents(tmp_path):
     assert not any(p.is_symlink() for p in (tmp_path / ".claude" / "agents").iterdir())
 
 
+def wildcard(path: str, pattern: str) -> bool:
+    """OpenCode 1.x's permission match (util/wildcard.ts): "*" is ".*", crossing "/"."""
+    return re.fullmatch(re.escape(pattern).replace(r"\*", ".*").replace(r"\?", "."), path) is not None
+
+
+def opencode_edit(config: dict, path: str) -> str:
+    """The last matching rule wins, as in OpenCode."""
+    action = None
+    for pattern, rule in config["permission"]["edit"].items():
+        if wildcard(path, pattern):
+            action = rule
+    return action
+
+
+def test_install_sets_up_opencode(tmp_path):
+    """OpenCode reads .claude/skills itself; install.sh gives it the stage runner as a subagent on
+    the session's model, and edit-deny rules matching paths from the project root, or from the
+    filesystem root outside git."""
+    ws = tmp_path / "ws"
+    subprocess.run(["bash", str(ROOT / "install.sh"), str(ws), "--no-env"], check=True, capture_output=True)
+    runner = (ws / ".opencode" / "agents" / "cbma-stage-runner.md").read_text()
+    fm = yaml.safe_load(runner.split("---\n", 2)[1])
+    assert fm == {"description": frontmatter(AGENTS / "cbma-stage-runner.md")["description"], "mode": "subagent"}
+    assert runner.split("---\n", 2)[2] == (AGENTS / "cbma-stage-runner.md").read_text().split("---\n", 2)[2]
+    config = json.loads((ws / "opencode.json").read_text())
+    rel = str(ws).lstrip("/")
+    for path in (".claude/skills/cbma-review/SKILL.md", ".agents/skills/neurostore/SKILL.md",
+                 ".claude/agents/cbma-selector.md", ".opencode/agents/cbma-stage-runner.md",
+                 f"{rel}/.claude/skills/cbma-review/scripts/ledger.py", f"{ROOT.name}/skills/x/SKILL.md"):
+        assert opencode_edit(config, path) == "deny", path
+    for path in ("my_review/review.yaml", f"{rel}/my_review/review.yaml"):
+        assert opencode_edit(config, path) == "allow", path
+    # A second install keeps the user's own settings and adds nothing twice.
+    config["model"] = "ollama/qwen3-coder:30b"
+    config["permission"]["bash"] = "ask"
+    (ws / "opencode.json").write_text(json.dumps(config))
+    subprocess.run(["bash", str(ROOT / "install.sh"), str(ws), "--no-env"], check=True, capture_output=True)
+    again = json.loads((ws / "opencode.json").read_text())
+    assert again["model"] == "ollama/qwen3-coder:30b" and again["permission"]["bash"] == "ask"
+    assert again["permission"]["edit"] == config["permission"]["edit"]
+
+
+def test_install_leaves_an_opencode_jsonc_alone(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "opencode.jsonc").write_text("{ // mine\n}")
+    out = subprocess.run(["bash", str(ROOT / "install.sh"), str(ws), "--no-env"], check=True,
+                         capture_output=True, text=True)
+    assert "add the edit-deny rules to it by hand" in out.stdout
+    assert (ws / "opencode.jsonc").read_text() == "{ // mine\n}" and not (ws / "opencode.json").exists()
+
+
 def package_copy(tmp_path) -> Path:
     """A copy of the package, so a test can edit its files the way a stray session did."""
     pkg = tmp_path / "pkg"

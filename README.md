@@ -125,7 +125,7 @@ Synthesizer doesn't import `autonima`—it implements the same systematic-review
 uv run --group test --group meta pytest tests
 ```
 
-The test suite runs offline using local fixtures and mock judge CLIs. It checks PubMed parsing and date-window splitting, NeuroStore search and records, JATS/HTML normalization and coordinate verification, the stage runner across all three harnesses, the package lock, an end-to-end review, and the documentation itself (confirming every example passes `ledger.py init`, every documented CLI flag exists, and every link resolves).
+The test suite runs offline using local fixtures and mock judge CLIs. It checks PubMed parsing and date-window splitting, NeuroStore search and records, JATS/HTML normalization and coordinate verification, the stage runner across every judge harness (including a fake model server for open-weights judges), the package lock, an end-to-end review, and the documentation itself (confirming every example passes `ledger.py init`, every documented CLI flag exists, and every link resolves).
 
 To preview the docs site locally while editing:
 

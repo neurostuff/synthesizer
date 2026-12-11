@@ -162,6 +162,17 @@ def exclusion_reasons(rv: ledger.Review, stage: str) -> List[dict]:
     return rows
 
 
+def judge_model(agent: str) -> str:
+    """The judge's model, from the agent string <harness>/<model>/effort-<level>/<transport>.
+    Model names may contain "/" (vLLM serves Qwen/Qwen3-Coder-30B-A3B-Instruct; hosted routers
+    use qwen/qwen3-coder), so the model is everything between the harness and the effort."""
+    parts = agent.split("/")
+    if len(parts) < 2:
+        return agent
+    end = next((i for i, p in enumerate(parts) if i > 1 and p.startswith("effort-")), 2)
+    return "/".join(parts[1:end])
+
+
 def build(review: Path, map_kind: str = "corrected", template: Optional[str] = None) -> dict:
     rv = ledger.Review(review)
     status = ledger.cmd_status(rv)
@@ -196,8 +207,7 @@ def build(review: Path, map_kind: str = "corrected", template: Optional[str] = N
         "name": rv.spec.get("name") or review.name, "objective": rv.spec.get("objective"),
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "protocol": {k: protocol.get(k) for k in ("version", "amendments", "registered", "matches_live")},
-        # The judge's model, from the agent string <harness>/<model>/<effort>/<transport>.
-        "judges": {s: sorted({(a.split("/")[1] if a.count("/") >= 1 else a) for a in c}) for s, c in decisions.items() if c},
+        "judges": {s: sorted({judge_model(a) for a in c}) for s, c in decisions.items() if c},
         "status": {k: status.get(k) for k in ("identification", "abstract_screening", "fulltext_retrieval",
                                                "fulltext_screening", "extraction", "selection")},
         "exclusions": {s: exclusion_reasons(rv, s) for s in ("abstract", "fulltext")},

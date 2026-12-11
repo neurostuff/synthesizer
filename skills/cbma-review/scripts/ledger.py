@@ -184,6 +184,10 @@ def normalize_spec(spec: dict) -> dict:
     return spec
 
 
+# Who runs the judges: an agent CLI's headless mode, or (openai-compatible) a model server's
+# chat-completions endpoint called directly, for open-weights models.
+JUDGE_HARNESSES = ("claude", "codex", "gemini", "openai-compatible")
+
 # What a full-text judge reads: the whole normalized text, or the trimmed view (trim.py).
 FULLTEXT_VIEWS = {"full", "trimmed"}
 # What a selection judge reads: the focused selection view (Methods+Results+table notes) or full text.
@@ -191,7 +195,7 @@ SELECTION_VIEWS = {"full", "focused"}
 
 _ALLOWED = {
     "": {"name", "objective", "search", "screening", "fulltext", "extraction", "selection", "meta", "judges", "notes"},
-    "judges": {"harness", "model"},
+    "judges": {"harness", "model", "endpoint", "api_key_env"},
     "search": {"query", "date_from", "date_to", "pmids", "pmids_file", "email", "neurostore"},
     "search.neurostore": {"query", "search_full_text", "data_type", "snapshot", "base_url"},
     "screening": {"abstract", "fulltext"},
@@ -264,10 +268,26 @@ def validate_spec(spec: dict) -> None:
     if "judges" in spec and spec["judges"] is not None:
         judges = spec["judges"]
         _check_keys(judges, "judges", "judges")
-        if "harness" in judges and judges["harness"] not in ("claude", "codex", "gemini"):
-            raise LedgerError("judges.harness must be claude, codex, or gemini")
+        if "harness" in judges and judges["harness"] not in JUDGE_HARNESSES:
+            raise LedgerError(f"judges.harness must be one of {', '.join(JUDGE_HARNESSES)}")
         if "model" in judges and (not isinstance(judges["model"], str) or not judges["model"].strip()):
             raise LedgerError("judges.model must be a non-empty string")
+        if judges.get("harness") == "openai-compatible":
+            if not judges.get("model"):
+                raise LedgerError("judges.model is required with harness openai-compatible: the name the "
+                                  "server serves the model under (e.g. qwen3-coder:30b)")
+            endpoint = judges.get("endpoint")
+            if endpoint is not None and (not isinstance(endpoint, str)
+                                         or not re.match(r"https?://[^/\s]+", endpoint)):
+                raise LedgerError("judges.endpoint must be an http(s) URL, e.g. http://127.0.0.1:11434/v1")
+            key_env = judges.get("api_key_env")
+            # The protocol and its exports must never hold a key: name the variable holding it.
+            if key_env is not None and (not isinstance(key_env, str)
+                                        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key_env)):
+                raise LedgerError("judges.api_key_env must name an environment variable (e.g. "
+                                  "OPENROUTER_API_KEY), never hold the key itself")
+        elif "endpoint" in judges or "api_key_env" in judges:
+            raise LedgerError("judges.endpoint and judges.api_key_env apply only to harness openai-compatible")
     _check_keys(spec.get("search") or {}, "search", "search")
     search = spec.get("search") or {}
     if not (search.get("query") or search.get("pmids") or search.get("pmids_file") or "neurostore" in search):
@@ -1575,6 +1595,74 @@ def find_cli(name: str, extra_dirs: Optional[List[Path]] = None) -> Optional[str
         return None
 
 
+def judge_endpoint(spec: dict) -> Tuple[str, Optional[str], Optional[str]]:
+    """An openai-compatible review's endpoint (default: Ollama on this machine), the name of the
+    environment variable holding its key, and the key itself (None when unset or not needed)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import single_response  # noqa: E402
+    judges = spec.get("judges") or {}
+    key_env = judges.get("api_key_env")
+    return (judges.get("endpoint") or single_response.DEFAULT_ENDPOINT, key_env,
+            os.environ.get(key_env) if key_env else None)
+
+
+def endpoint_checks(spec: dict, add) -> None:
+    """The judges' model server: reachable, serving the model, enforcing the response schema,
+    and with a context window that fits a batch. One small real call (the probe) loads the model,
+    so Ollama then reports the context window it actually runs with."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import single_response  # noqa: E402
+    endpoint, key_env, key = judge_endpoint(spec)
+    model = (spec.get("judges") or {}).get("model")
+    if not model:
+        add("judge_endpoint", False, "judges.model is not set: the name the server serves the model under")
+        return
+    if key_env and not key:
+        add("judge_endpoint", False, f"judges.api_key_env names {key_env}, which is not set in this shell; "
+                                     "the user exports it before starting the agent (never paste it into chat)")
+        return
+    try:
+        result = single_response.probe(endpoint, model, "low", key, timeout=600)
+    except (single_response.EndpointError, ValueError, TimeoutError) as exc:
+        hint = ""
+        if single_response.is_loopback(endpoint) and "unreachable" in str(exc):
+            hint = " Start the server (Ollama: `ollama serve`, then `ollama pull " + model + "`)."
+        add("judge_endpoint", False, f"{type(exc).__name__}: {str(exc)[:400]}{hint}")
+        return
+    identity = single_response.endpoint_identity(endpoint, model, key)
+    weights = ", ".join(str(identity[k]) for k in ("parameter_size", "quantization_level") if identity.get(k))
+    add("judge_endpoint", True, f"{endpoint} serves {model}" + (f" ({weights})" if weights else "")
+        + (f", digest {single_response.identity_tag(identity)}" if identity.get("digest") else "")
+        + f"; a small call took {result['seconds']}s"
+        + ("; the model refused temperature, so judges sample at its default"
+           if "temperature" in result.get("params_dropped", []) else ""))
+    add("judge_schema", result["schema_enforced"],
+        "the server constrains replies to the response schema" if result["schema_enforced"] else
+        "the server ignored the response schema (response_format json_schema); judges would often return "
+        f"unusable replies. Use a server that enforces it (Ollama, vLLM, llama.cpp, LM Studio). "
+        f"Reply: {result['reply']!r}")
+    add("judge_effort", True,
+        "the model accepts reasoning effort, so each judge's effort applies" if result["effort_applied"] else
+        "the model refused reasoning_effort: judges run at its default reasoning, and each attempt records that",
+        required=False)
+    context = identity.get("context_length")
+    if type(context) is not int:
+        add("judge_context", True, "the server does not report its context window; replies cut off or "
+                                   "truncated prompts are refused per call", required=False)
+    elif context < single_response.MIN_CONTEXT:
+        add("judge_context", False,
+            f"context window {context} tokens ({identity.get('context_source')}) is below the "
+            f"{single_response.MIN_CONTEXT} a batch needs. Ollama: set OLLAMA_CONTEXT_LENGTH="
+            f"{single_response.RECOMMENDED_CONTEXT} before `ollama serve`; vLLM: --max-model-len")
+    else:
+        add("judge_context", context >= single_response.RECOMMENDED_CONTEXT,
+            f"context window {context} tokens ({identity.get('context_source')})"
+            + ("" if context >= single_response.RECOMMENDED_CONTEXT else
+               f"; under {single_response.RECOMMENDED_CONTEXT}, the largest full-text batches may not fit "
+               "(those replies are refused and retried, and --size 1 helps)"),
+            required=False)
+
+
 def cmd_check(rv: "Review", harness: str = "claude") -> dict:
     """Before registration: can everything this review.yaml will need be imported and run?
 
@@ -1633,6 +1721,9 @@ def cmd_check(rv: "Review", harness: str = "claude") -> dict:
                 required=False)
         except neurostore.NeuroStoreError as exc:
             add("neurostore_query", False, str(exc))
+    if harness == "openai-compatible":
+        endpoint_checks(rv.spec, add)
+        return {"ok": all(c["ok"] for c in checks if c["required"]), "checks": checks}
     cli = {"claude": "claude", "codex": "codex", "gemini": "gemini"}[harness]
     cli_path = find_cli(cli)
     if not cli_path:
@@ -2124,7 +2215,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("check", help="before registering: are this review's dependencies and judge CLI usable?")
     p.add_argument("review_dir", type=Path)
-    p.add_argument("--harness", choices=("claude", "codex", "gemini"), default=None)
+    p.add_argument("--harness", choices=JUDGE_HARNESSES, default=None)
     for name in ("init", "needs-fulltext", "status"):
         p = sub.add_parser(name)
         p.add_argument("review_dir", type=Path)

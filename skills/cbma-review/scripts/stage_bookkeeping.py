@@ -65,5 +65,8 @@ def provider_blocked(error):
                           r'authenticat|oauth|not logged in|/login|unauthorized|HTTP (?:401|403)|'
                           r'api key not valid|invalid[_ ]?api[_ ]?key|invalid[_ ]?grant|'
                           r'could not load the default credentials|'
-                          r'insufficient credits',
+                          r'insufficient credits|'
+                          # A model server (openai-compatible judges) that is down, overloaded, or
+                          # silently truncating every prompt: no batch can succeed until it is fixed.
+                          r'endpoint unreachable|context window too small|HTTP 503',
                           error or '', re.I))
