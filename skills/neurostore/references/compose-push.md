@@ -72,8 +72,9 @@ is what a private Compose project looks like before its owner uploads a run.
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "source": "synthesizer",
+  "agent": "claude-code",
   "package": {"commit": "75a4a0c1d2e3", "sha256": "05edc0bfd1d6f806"},
   "review": "vbm_ptsd",
   "protocol": {"version": 2, "amendments": 1, "sha256": "01504c342f86c0f4", "registered_at": "2026-12-08T22:52:58+00:00"},
@@ -87,7 +88,27 @@ is what a private Compose project looks like before its owner uploads a run.
 ```
 
 Each meta-analysis carries `provenance.origin` with `schema` and `source` only. The
-judges' model is written without any gateway route in front of it.
+judges' model is written without any gateway route in front of it. `agent` is the harness
+that ran the push (below), or null.
+
+The project's provenance also carries
+`"managed": {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"]}`.
+The next push replaces those parts, so Compose keeps them read-only until the owner
+chooses to edit anyway.
+
+## Who pushed
+
+Every request of a push carries three headers. NeuroStore and Compose record them beside
+each write as what the client declared; they never verify them (neurostore ADR 0024):
+
+- `Neurostore-Tool: synthesizer/<version>; commit=<the commit that registered the protocol>`
+- `Neurostore-Agent: <harness>`, from a variable the harness sets: `CLAUDECODE` (Claude
+  Code), `CODEX_SANDBOX` or `CODEX_MANAGED_BY_NPM` (Codex), `OPENCODE`, `GEMINI_CLI`.
+  `SYNTHESIZER_AGENT` overrides them (`name` or `name/version`). Left out when unknown.
+- `Neurostore-Push: <uuid>`, one per push, also kept in `link.json` under `pushes`.
+
+What the platform verifies is the user the device sign-in was approved by, and that the
+request came through the agents' sign-in.
 
 ## Pushing again
 

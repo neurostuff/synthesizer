@@ -36,7 +36,7 @@ class Platform:
     """Auth0, NeuroStore and Compose in memory. Every request is recorded as (method, service, path)."""
 
     def __init__(self):
-        self.calls, self.bodies, self.records = [], [], {}
+        self.calls, self.bodies, self.records, self.headers = [], [], {}, []
         self.n = 0
         self.pending_polls = 0
         self.fail = {}                                  # (method, path prefix) -> status, once
@@ -78,6 +78,7 @@ class Platform:
         service = "store" if url.startswith(env["store"]) else "compose"
         path = parts.path[len(urllib.parse.urlsplit(env[service]).path):].strip("/")
         self.calls.append((method, service, path))
+        self.headers.append((method, service, path, dict(headers)))
         assert headers["Authorization"].startswith("Bearer h.")
         if self.unauthorized_once:
             self.unauthorized_once = False
@@ -272,6 +273,34 @@ def test_a_push_links_neurostores_studies_and_makes_a_private_labelled_project(p
 
     link = json.loads(compose.link_path(finished).read_text())
     assert link["project_id"] == out["project_id"] and link["url"].endswith(f"/projects/{out['project_id']}/meta-analyses")
+
+
+def test_every_request_of_a_push_says_which_agent_and_tool_made_it(platform, api, finished, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("SYNTHESIZER_AGENT", raising=False)
+    compose.push(finished, api, log=lambda m: None)
+    compose.push(finished, api, log=lambda m: None)
+
+    sent = [h for h in platform.headers if h[0] != "GET"]
+    assert {h[3]["Neurostore-Agent"] for h in sent} == {"claude-code"}
+    assert all(h[3]["Neurostore-Tool"].startswith("synthesizer/") for h in sent)
+    pushes = [h[3]["Neurostore-Push"] for h in sent]
+    assert len(set(pushes)) == 2 and {h[1] for h in sent} == {"store", "compose"}
+    link = json.loads(compose.link_path(finished).read_text())
+    assert [p["push_id"] for p in link["pushes"]] == list(dict.fromkeys(pushes))
+
+    provenance = platform.last("PUT", "compose", "projects")["provenance"]
+    assert provenance["managed"] == {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"]}
+    assert provenance["origin"]["schema"] == 2 and provenance["origin"]["agent"] == "claude-code"
+
+
+def test_the_agent_comes_from_the_harness_or_the_override():
+    assert compose.running_agent({"CLAUDECODE": "1"}) == "claude-code"
+    assert compose.running_agent({"OPENCODE": "1"}) == "opencode"
+    assert compose.running_agent({"SYNTHESIZER_AGENT": "codex/0.9", "CLAUDECODE": "1"}) == "codex/0.9"
+    assert compose.running_agent({}) is None
+    headers = compose.declared_headers({"package": {"commit": "abc1234"}}, "push-1", environ={})
+    assert headers["Neurostore-Tool"].endswith("; commit=abc1234") and "Neurostore-Agent" not in headers
 
 
 def test_a_second_push_updates_the_same_project_and_creates_nothing(platform, api, finished):

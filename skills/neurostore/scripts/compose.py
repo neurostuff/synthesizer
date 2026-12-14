@@ -59,7 +59,17 @@ import ledger  # noqa: E402
 
 USER_AGENT = "neurosynth-synthesizer"
 LINK_SCHEMA = 1
-ORIGIN_SCHEMA = 1
+ORIGIN_SCHEMA = 2
+# The parts of the project a push replaces. Compose keeps them read-only until the owner
+# chooses to edit anyway, since the next push would undo the edit (provenance.managed).
+MANAGED_PARTS = ["curation", "studyset", "annotation"]
+
+# The agent running this script, from a variable its harness sets for the commands it runs.
+# NeuroStore records it as declared, never verified (neurostore ADR 0024). Claude Code's
+# CLAUDECODE is documented; the others are what those harnesses set as of 2026-12 and may
+# change. SYNTHESIZER_AGENT overrides them all (name or name/version).
+AGENT_ENV = [("CLAUDECODE", "claude-code"), ("CODEX_SANDBOX", "codex"),
+             ("CODEX_MANAGED_BY_NPM", "codex"), ("OPENCODE", "opencode"), ("GEMINI_CLI", "gemini-cli")]
 
 # The client id is the public id of Auth0's native application for agents ("Neurostore
 # agents"; `neurosynth-cli` on staging). It is not a secret. SYNTHESIZER_COMPOSE_CLIENT_ID
@@ -344,6 +354,8 @@ class Api:
         self.env, self.tokens, self.http = env, tokens, http or tokens.http
         self.retries, self.delay = retries, delay
         self.n_writes = 0
+        # Neurostore-Agent, -Tool and -Push: who is writing, sent on every request of a push
+        self.declared: Dict[str, str] = {}
 
     def _url(self, service: str, path: str, params: Optional[dict] = None) -> str:
         url = f"{self.env[service]}/{path.lstrip('/')}"
@@ -353,7 +365,7 @@ class Api:
         refreshed = False
         attempt = 0
         while True:
-            headers = {"Authorization": f"Bearer {self.tokens.access_token()}"}
+            headers = dict(self.declared, Authorization=f"Bearer {self.tokens.access_token()}")
             if content_type:
                 headers["Content-Type"] = content_type
             status, body = self.http.send(method, url, data, headers)
@@ -424,6 +436,35 @@ def load_link(review: Path) -> dict:
 def _meta_specs(spec: dict) -> Dict[str, dict]:
     selection = spec.get("selection") or {}
     return {t["name"]: t for t in (selection.get("meta_analyses") or selection.get("targets") or [])}
+
+
+def running_agent(environ=None) -> Optional[str]:
+    """The agent harness running this script, as `name` or `name/version`; None if unknown."""
+    environ = os.environ if environ is None else environ
+    override = (environ.get("SYNTHESIZER_AGENT") or "").strip()
+    if override:
+        return override
+    for variable, name in AGENT_ENV:
+        if environ.get(variable):
+            return name
+    return None
+
+
+def declared_headers(origin: dict, push_id: str, environ=None) -> Dict[str, str]:
+    """What a push says about itself to NeuroStore and Compose (neurostore ADR 0024)."""
+    try:
+        version = json.loads((HERE.parents[2] / "plugin.json").read_text()).get("version")
+    except (OSError, ValueError):
+        version = None
+    tool = "synthesizer" + (f"/{version}" if version else "")
+    commit = (origin.get("package") or {}).get("commit")
+    if commit:
+        tool += f"; commit={commit}"
+    headers = {"Neurostore-Tool": tool, "Neurostore-Push": push_id}
+    agent = running_agent(environ)
+    if agent:
+        headers["Neurostore-Agent"] = agent
+    return headers
 
 
 def judge_model(spec: dict) -> Optional[str]:
@@ -822,6 +863,11 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     def save():
         write_json(link_path(review), link)
 
+    # Every request of this push carries the same push id, so the platform's activity record
+    # shows it as one push; the agent and tool are what it declares about itself.
+    push_id = str(uuid.uuid4())
+    api.declared = declared_headers(plan["origin"], push_id)
+
     log(f"studies: checking {len(plan['studies'])} against NeuroStore")
     resolved = resolve_studies(api, plan, link, save)
     study_ids = [s["study_id"] for s in resolved]
@@ -852,13 +898,16 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     api.call("PUT", "store", f"annotations/{link['annotation_id']}", {"note_keys": note_keys, "notes": rows})
     log(f"annotation {link['annotation_id']}: {len(rows)} analyses, columns {', '.join(names)}")
 
-    origin = dict(plan["origin"], pushed_at=now(), maps="uploaded" if maps else "held")
+    origin = dict(plan["origin"], pushed_at=now(), maps="uploaded" if maps else "held",
+                  agent=api.declared.get("Neurostore-Agent"))
     provenance = {
         "type": "CBMA", "curationMetadata": plan["curation"],
         "extractionMetadata": {"studysetId": link["studyset_id"], "annotationId": link["annotation_id"],
                                "studyStatusList": [{"id": i, "status": "completed"} for i in study_ids]},
         "metaAnalysisMetadata": {"canEditMetaAnalyses": True},
         "origin": origin,
+        # The next push replaces these, so Compose keeps them read-only until the owner unlocks them.
+        "managed": {"by": "synthesizer", "parts": MANAGED_PARTS},
         # Read by Compose's Review tab; Compose keeps provenance keys it does not know.
         "synthesizerReview": plan["review_document"],
     }
@@ -929,7 +978,8 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
             log(f"  maps: {len(m['files']['maps'])} uploaded")
 
     gone = sorted(set(metas) - set(names))
-    link.setdefault("pushes", []).append({"at": now(), "protocol_version": origin["protocol"]["version"],
+    link.setdefault("pushes", []).append({"at": now(), "push_id": push_id,
+                                          "protocol_version": origin["protocol"]["version"],
                                           "maps": "uploaded" if maps else "held"})
     save()
     return {"pushed": True, "url": link["url"], "project_id": link["project_id"], "public": public,
