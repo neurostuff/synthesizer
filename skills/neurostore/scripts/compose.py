@@ -433,6 +433,30 @@ def load_link(review: Path) -> dict:
         return {"schema": LINK_SCHEMA}
 
 
+def check_link_folder(review: Path, link: dict) -> Optional[str]:
+    """The folder a link was written in, if this one is a copy of it; None when it is this one.
+
+    link.json names the folder that pushed. A copied folder carries the original's link.json,
+    and its push would replace the original's project. When the named folder still holds a
+    link to the same project, this folder is a copy. When it is gone, the folder was moved
+    (or the review cloned elsewhere) and the link is this folder's."""
+    named = link.get("review_path")
+    if not named or not link.get("project_id") or Path(named) == review:
+        return None
+    other = load_link(Path(named)) if (Path(named) / "compose" / "link.json").exists() else {}
+    if other.get("project_id") == link["project_id"] and other.get("environment") == link.get("environment"):
+        return named
+    return None
+
+
+def refuse_copied_link(review: Path, link: dict) -> None:
+    copied_from = check_link_folder(review, link)
+    if copied_from:
+        raise NotReady(f"this folder's compose/link.json was copied from {copied_from}, which is linked to the "
+                       f"same project; pushing here would replace that review's project. Remove "
+                       f"{link_path(review)} to push this folder as a new project")
+
+
 def _meta_specs(spec: dict) -> Dict[str, dict]:
     selection = spec.get("selection") or {}
     return {t["name"]: t for t in (selection.get("meta_analyses") or selection.get("targets") or [])}
@@ -638,7 +662,9 @@ def build_review(rv: "ledger.Review", studyset: dict, counts: dict) -> dict:
 
     names = {a["id"]: a.get("name") or a["id"] for s in studyset.get("studies") or [] for a in s.get("analyses") or []}
     in_studyset = {str(s.get("pmid") or s["id"]) for s in studyset.get("studies") or []}
-    selections = [{"pmid": pmid, "analysis": names.get(aid, aid), "target": target,
+    # `local_analysis_id` is the review's own id; the push adds `analysis_id`, NeuroStore's,
+    # which is what the annotation and Compose know the analysis by.
+    selections = [{"pmid": pmid, "analysis": names.get(aid, aid), "local_analysis_id": aid, "target": target,
                    "selected": str(d.get("include")).lower() == "true", "failed": _failed(d),
                    "reason": _clip(d.get("reason"), 400), "quotes": _quotes(d)}
                   for (pmid, aid, target), d in sorted(rv.valid_decisions("selection").items())
@@ -666,6 +692,44 @@ def _files(folder: Path) -> dict:
     return {"maps": sorted(folder.glob("*.nii.gz")),
             "cluster_tables": sorted(folder.glob("*_tab-clust.tsv")),
             "diagnostic_tables": sorted(p for p in folder.glob("*.tsv") if "_diag-" in p.name)}
+
+
+def _search_label(spec: dict) -> str:
+    """The search as one line, as the curation import names it."""
+    search = spec.get("search") or {}
+    query = search.get("query") or (search.get("neurostore") or {}).get("query")
+    return " ".join(str(query or "a list of PMIDs").split())
+
+
+def protocol_history(review: Path, versions: List[dict]) -> List[dict]:
+    """Every protocol version: when and why it was registered, the search it ran, and what it
+    changed from the version before (the search, a stage's criteria, the meta-analyses)."""
+    import yaml  # ledger needs PyYAML too
+
+    out, before = [], None
+    for v in versions:
+        try:
+            record = json.loads((review / "protocol" / f"v{int(v['version']):03d}.json").read_text())
+            spec = yaml.safe_load(record.get("review_yaml") or "") or {}
+        except (OSError, ValueError, TypeError, yaml.YAMLError):
+            record, spec = {}, None
+        state = None if spec is None else {
+            "search": spec.get("search") or {},
+            "criteria": record.get("criteria_hashes") or {},
+            "meta_analyses": sorted(_meta_specs(spec)),
+        }
+        changed = None
+        if before is not None and state is not None:
+            changed = (["search"] if state["search"] != before["search"] else []) + \
+                      [f"{stage} criteria" for stage in ledger.STAGES
+                       if state["criteria"].get(stage) != before["criteria"].get(stage)] + \
+                      (["meta-analyses"] if state["meta_analyses"] != before["meta_analyses"] else [])
+        out.append({**{k: v.get(k) for k in ("version", "kind", "registered_at", "reason", "sha256", "judgments")},
+                    "search": None if spec is None else _search_label(spec),
+                    "meta_analyses": None if state is None else state["meta_analyses"],
+                    "changed": changed})
+        before = state if state is not None else before
+    return out
 
 
 def build_plan(review: Path) -> dict:
@@ -753,7 +817,8 @@ def build_plan(review: Path) -> dict:
         "package": {"commit": package.get("git_commit"), "sha256": package.get("sha256")},
         "review": rv.spec.get("name") or review.name,
         "protocol": {"version": protocol.get("version"), "amendments": protocol.get("amendments"),
-                     "sha256": head.get("sha256"), "registered_at": head.get("registered_at")},
+                     "sha256": head.get("sha256"), "registered_at": head.get("registered_at"),
+                     "versions": protocol_history(review, protocol.get("versions") or [])},
         "judges": {"harness": (rv.spec.get("judges") or {}).get("harness"), "model": judge_model(rv.spec)},
         "route": {"search": "neurostore" if "neurostore" in (rv.spec.get("search") or {}) else "pubmed",
                   "records": bool(ledger.text_records(rv.spec)), "combined": bool(rv.combined)},
@@ -853,7 +918,8 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     if link.get("environment") not in (None, env["name"]):
         raise NotReady(f"this review is linked to a project on {link['environment']}, and you are signed in to "
                        f"{env['name']}; remove {link_path(review)} to push it as a new project")
-    link.update(schema=LINK_SCHEMA, environment=env["name"])
+    refuse_copied_link(review, link)
+    link.update(schema=LINK_SCHEMA, environment=env["name"], review_path=str(review))
     link.pop("declined", None)
     if public is None:
         public = bool(link.get("public", False))
@@ -898,6 +964,7 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     api.call("PUT", "store", f"annotations/{link['annotation_id']}", {"note_keys": note_keys, "notes": rows})
     log(f"annotation {link['annotation_id']}: {len(rows)} analyses, columns {', '.join(names)}")
 
+    store_ids = {local: store for st in resolved for local, store in st["analyses"].items()}
     origin = dict(plan["origin"], pushed_at=now(), maps="uploaded" if maps else "held",
                   agent=api.declared.get("Neurostore-Agent"))
     provenance = {
@@ -909,7 +976,9 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
         # The next push replaces these, so Compose keeps them read-only until the owner unlocks them.
         "managed": {"by": "synthesizer", "parts": MANAGED_PARTS},
         # Read by Compose's Review tab; Compose keeps provenance keys it does not know.
-        "synthesizerReview": plan["review_document"],
+        "synthesizerReview": dict(plan["review_document"], selections=[
+            dict(sel, analysis_id=store_ids.get(sel.get("local_analysis_id")))
+            for sel in plan["review_document"]["selections"]]),
     }
     project = {"provenance": provenance, "neurostore_studyset_id": link["studyset_id"],
                "neurostore_annotation_id": link["annotation_id"]}
@@ -1001,6 +1070,7 @@ def cmd_status(review: Path, tokens: Tokens) -> dict:
            "declined": bool(link.get("declined")), "pushed": bool(link.get("project_id")), "url": link.get("url"),
            "last_push": (link.get("pushes") or [None])[-1]}
     try:
+        refuse_copied_link(review.resolve(), link)
         plan = build_plan(review)
         out.update(ready=True, default=plan["records_mode"], plan=describe(plan, link, bool(link.get("public")), False))
     except (NotReady, ledger.LedgerError) as exc:
@@ -1068,6 +1138,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             link = load_link(review)
             public = True if args.public else None
             if args.dry_run:
+                refuse_copied_link(review, link)
                 is_public = bool(args.public or link.get("public"))
                 show(dict(describe(build_plan(review), link, is_public, is_public if args.maps is None else args.maps),
                           dry_run=True))

@@ -16,7 +16,7 @@ specification with another estimator, running it there, cloning it, making it pu
 | Each meta-analysis | A Compose specification and meta-analysis | Estimator and corrector as fitted; the specification's `filter` is the meta-analysis's column. |
 | The maps and cluster tables | A Compose result, only with `--maps` or `--public` | See "Maps". |
 | The protocol, judges and counts | `provenance.origin` on the project | See "Origin". |
-| Each judge decision's reason and quotes, the audit | Not pushed | They stay in the review folder until Compose has a place for them. |
+| Each judge's decision, with its reason and quotes | `provenance.synthesizerReview` on the project | Read by Compose's Review tab; see "Review tab". The user's own audit stays in the review folder. |
 
 ## Studies
 
@@ -77,7 +77,15 @@ is what a private Compose project looks like before its owner uploads a run.
   "agent": "claude-code",
   "package": {"commit": "75a4a0c1d2e3", "sha256": "05edc0bfd1d6f806"},
   "review": "vbm_ptsd",
-  "protocol": {"version": 2, "amendments": 1, "sha256": "01504c342f86c0f4", "registered_at": "2026-12-08T22:52:58+00:00"},
+  "protocol": {"version": 2, "amendments": 1, "sha256": "01504c342f86c0f4", "registered_at": "2026-12-08T22:52:58+00:00",
+               "versions": [
+                 {"version": 1, "kind": "registration", "registered_at": "2026-12-01T10:02:11+00:00", "reason": null,
+                  "sha256": "a3c9e1f07b2d4410", "judgments": 112, "search": "ptsd AND (vbm OR voxel-based)",
+                  "meta_analyses": ["gm_decrease"], "changed": null},
+                 {"version": 2, "kind": "amendment", "registered_at": "2026-12-08T22:52:58+00:00",
+                  "reason": "Include trauma-exposed controls", "sha256": "01504c342f86c0f4", "judgments": 40,
+                  "search": "ptsd AND (vbm OR voxel-based)", "meta_analyses": ["gm_decrease"],
+                  "changed": ["fulltext criteria"]}]},
   "judges": {"harness": "claude", "model": "claude-sonnet-5-5"},
   "route": {"search": "neurostore", "records": true, "combined": true},
   "counts": {"records": 80, "pending": 0, "excluded_abstract": 31, "not_retrieved": 17,
@@ -87,6 +95,11 @@ is what a private Compose project looks like before its owner uploads a run.
 }
 ```
 
+`protocol.versions` is the protocol's history: each version's kind, reason and time, the
+judgments made under it, the search it ran, its meta-analyses, and what it changed from the
+version before (`search`, a stage's criteria, `meta-analyses`). The project shows the newest
+version; this says how it got there.
+
 Each meta-analysis carries `provenance.origin` with `schema` and `source` only. The
 judges' model is written without any gateway route in front of it. `agent` is the harness
 that ran the push (below), or null.
@@ -95,6 +108,15 @@ The project's provenance also carries
 `"managed": {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"]}`.
 The next push replaces those parts, so Compose keeps them read-only until the owner
 chooses to edit anyway.
+
+## Review tab
+
+`provenance.synthesizerReview` holds what Compose's Review tab shows: the objective, the
+search, every criterion, the funnel, and every judge's decision with its reason and quotes.
+Screening decisions are keyed by stage and PMID. Each analysis selection carries the PMID,
+the meta-analysis, the analysis's name, the review's own id for it (`local_analysis_id`) and
+NeuroStore's (`analysis_id`), which is how the annotation and Compose know it. These keys
+are what a person's review of a decision on Compose would attach to.
 
 ## Who pushed
 
@@ -123,7 +145,17 @@ protocol, and `review.yaml` is never changed by a push.
   After that they are the user's to change on Compose.
 - **A meta-analysis removed by an amendment** stays on Compose; the push names it under
   `no_longer_in_the_protocol`. Nothing is ever deleted on the platform.
-- **A different review folder** is a different project.
+- **A different review folder** is a different project. `link.json` names the folder that
+  pushed. A copied folder carries the original's `link.json`, so its push refuses while
+  the original still links to the same project: remove `compose/link.json` in the copy to
+  push it as a project of its own. A folder that was moved, or cloned on another machine,
+  keeps its project.
+- **Earlier versions on Compose.** Like any Compose project, it holds the newest state:
+  one curation board, studyset and annotation. A search changed by an amendment replaces
+  the board's records. Each upload of maps adds a result to each meta-analysis, with a
+  snapshot of the studyset and annotation it was fitted on, so earlier versions survive
+  through their results; a private project with held maps keeps only the newest.
+  `protocol.versions` in the origin says what each version changed.
 
 ## Sign-in
 

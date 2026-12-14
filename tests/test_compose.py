@@ -3,6 +3,7 @@
 import base64
 import importlib.util
 import json
+import shutil
 import stat
 import sys
 import urllib.parse
@@ -234,6 +235,11 @@ def test_the_review_tab_gets_every_judges_decision_with_its_reason(platform, api
     # Selection decisions only for studies in the studyset, named as the studyset names them.
     assert review["selections"] and {s["pmid"] for s in review["selections"]} <= {P0, P1}
     assert all(isinstance(s["selected"], bool) and s["analysis"] for s in review["selections"])
+    # Each selection names the analysis by the review's id and by NeuroStore's, as the annotation does
+    # (here P1's analysis, in the study version the push made).
+    annotated = {n["analysis"] for n in platform.last("PUT", "store", "annotations")["notes"]}
+    assert {(s["local_analysis_id"], s["analysis_id"]) for s in review["selections"]} == {(f"{P1}-0", "an0-0")}
+    assert {s["analysis_id"] for s in review["selections"]} <= annotated
 
 
 def test_a_gateway_route_never_leaves_with_the_judges_model():
@@ -312,6 +318,47 @@ def test_a_second_push_updates_the_same_project_and_creates_nothing(platform, ap
     assert len(json.loads(compose.link_path(finished).read_text())["pushes"]) == 2
     # The update leaves the name and visibility alone: they are the user's to change on Compose.
     assert set(platform.last("PUT", "compose", "projects")) == {"provenance", "neurostore_studyset_id", "neurostore_annotation_id"}
+
+
+def test_a_copied_review_folder_does_not_push_over_the_original(platform, api, finished, tmp_path, capsys):
+    first = compose.push(finished, api, log=lambda m: None)
+    copy = tmp_path / "copy-v2"
+    shutil.copytree(finished, copy)
+
+    with pytest.raises(compose.NotReady, match="copied from"):
+        compose.push(copy, api, log=lambda m: None)
+    assert compose.main(["push", str(copy), "--dry-run"]) == 2
+    assert "copied from" in capsys.readouterr().out
+
+    # Without the copied link, the copy is a project of its own.
+    compose.link_path(copy).unlink()
+    assert compose.push(copy, api, log=lambda m: None)["project_id"] != first["project_id"]
+
+    # A folder that was moved, not copied, keeps its project.
+    moved = tmp_path / "moved"
+    shutil.move(str(finished), moved)
+    assert compose.push(moved, api, log=lambda m: None)["project_id"] == first["project_id"]
+    assert json.loads(compose.link_path(moved).read_text())["review_path"] == str(moved.resolve())
+
+
+def test_the_protocol_history_says_what_each_version_searched_and_changed(tmp_path):
+    def version(n, query, abstract, targets):
+        spec = {"search": {"query": query}, "selection": {"meta_analyses": [{"name": t} for t in targets]}}
+        (tmp_path / "protocol").mkdir(exist_ok=True)
+        (tmp_path / "protocol" / f"v{n:03d}.json").write_text(json.dumps({
+            "review_yaml": json.dumps(spec),
+            "criteria_hashes": {"abstract": abstract, "fulltext": "f", "extraction": "e", "selection": "s"}}))
+        return {"version": n, "kind": "amendment" if n > 1 else "registration", "registered_at": f"t{n}",
+                "reason": f"why {n}", "sha256": f"sha{n}", "judgments": n * 10}
+
+    versions = [version(1, "food  cues", "a1", ["food"]), version(2, "food cues", "a2", ["food"]),
+                version(3, "food OR drug cues", "a2", ["food", "drug"])]
+    history = compose.protocol_history(tmp_path, versions)
+
+    assert [h["search"] for h in history] == ["food cues", "food cues", "food OR drug cues"]
+    assert [h["changed"] for h in history] == [None, ["search", "abstract criteria"], ["search", "meta-analyses"]]
+    assert history[2]["meta_analyses"] == ["drug", "food"] and history[2]["reason"] == "why 3"
+    assert history[1]["judgments"] == 20
 
 
 def test_a_push_that_failed_half_way_continues_from_what_it_made(platform, api, finished):
