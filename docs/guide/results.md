@@ -42,7 +42,7 @@ From there you can do what you can with any Compose project: add a specification
 
 **A study that is not in NeuroStore as the review used it** (its coordinates were extracted by judges, or NeuroStore's copy changed after the review read it) is added to NeuroStore as your own version of that study, as Compose does when you edit a study yourself. The agent tells you how many before it pushes.
 
-**Fixing a study or analysis on Compose.** Move a record to another column, tick or untick an analysis, or swap in your own version of a study: the next push keeps your fix and says so. Fixes that disagree with the judges count as your feedback on them, so you can ask the agent to tune the criteria from what you fixed ("pull my Compose fixes and suggest criteria changes"). Set a decision back to what the review decided, and the review's decision applies again.
+**Fixing a study or analysis on Compose.** Move a record to another column, tick or untick an analysis, or swap in your own version of a study: the next push keeps your fix and says so. Fixes that disagree with the judges count as your feedback on them, so you can ask the agent to tune the criteria from what you fixed ("pull my Compose fixes and suggest criteria changes"). Set a decision back to what the review decided, and the review's decision applies again. Before pushing again to a project you have been fixing, the agent shows you what the push would keep and what it would change, and asks. If you only want the criteria tuned from your fixes, it can read them without pushing.
 
 **After an amendment,** push again: the same project is updated, with your fixes on Compose still in place. Nothing is ever deleted from your account by a push.
 

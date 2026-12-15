@@ -1,6 +1,7 @@
 """compose.py: push a finished review to Neurosynth Compose. The platform and Auth0 are faked."""
 
 import base64
+import datetime
 import importlib.util
 import json
 import shutil
@@ -28,6 +29,11 @@ compose = load("compose", ROOT / "skills/neurostore/scripts/compose.py")
 P0, P1 = "10000000", "10000001"
 
 
+def ids(studies):
+    """A studyset's study version ids, whether sent as ids or as {id, curation_stub_uuid}."""
+    return [s["id"] if isinstance(s, dict) else s for s in studies]
+
+
 def jwt(sub="auth0|user", name="Ada"):
     body = base64.urlsafe_b64encode(json.dumps({"sub": sub, compose.NAME_CLAIM: name}).encode()).decode().rstrip("=")
     return f"h.{body}.s"
@@ -47,6 +53,15 @@ class Platform:
         self.refreshes = 0
         self.decision_edits = []                        # Compose's records of a person's edits; None: no endpoint
         self.clock = 0
+        self.analysis_names = {"0": "food > neutral", "1": "drug > neutral", "2": "food > neutral, obese",
+                               "9": "fixation"}
+
+    def name_of(self, analysis):
+        """An analysis's name, as NeuroStore adds it to each note of an annotation."""
+        if analysis in self.analysis_names:
+            return self.analysis_names[analysis]
+        return next((a.get("name") for r in self.records.values() for a in r.get("analyses") or []
+                     if isinstance(a, dict) and a.get("id") == analysis), None)
 
     def saved(self, record):
         """Compose stamps a project's updated_at on every save, by a push or by the browser."""
@@ -111,7 +126,13 @@ class Platform:
         if method == "GET":
             if kind == "studies" and rid in self.live:
                 return 200, json.dumps({"id": rid, "analyses": self.live[rid]}).encode()
-            return (200, json.dumps(self.records[rid]).encode()) if rid in self.records else (404, b"{}")
+            if rid not in self.records:
+                return 404, b"{}"
+            record = self.records[rid]
+            if kind == "annotations":
+                record = dict(record, notes=[dict(n, analysis_name=self.name_of(n["analysis"]))
+                                             for n in record.get("notes") or []])
+            return 200, json.dumps(record).encode()
         if method == "PUT":
             self.records[rid].update(json.loads(json.dumps(body)))
             if kind == "projects":
@@ -270,7 +291,9 @@ def test_a_push_links_neurostores_studies_and_makes_a_private_labelled_project(p
     own = platform.last("POST", "store", "studies")
     assert own["pmid"] == P1 and [a["name"] for a in own["analyses"]] == ["rest > task"]
     studyset = platform.last("POST", "store", "studysets")
-    assert studyset["studies"][0] == "V0" and len(studyset["studies"]) == 2
+    assert ids(studyset["studies"])[0] == "V0" and len(studyset["studies"]) == 2
+    # Each study names its curation record, so Compose's sync between board and studyset finds it.
+    assert studyset["studies"][0] == {"id": "V0", "curation_stub_uuid": compose.stub_id(P0)}
 
     # Every analysis of every study has a note, including the one NeuroStore holds and the review never read.
     notes = {n["analysis"]: n["note"] for n in platform.last("PUT", "store", "annotations")["notes"]}
@@ -313,6 +336,7 @@ def test_every_request_of_a_push_says_which_agent_and_tool_made_it(platform, api
 
     provenance = platform.last("PUT", "compose", "projects")["provenance"]
     assert provenance["managed"] == {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"], "keeps": "edits"}
+    assert provenance["origin"]["push_id"] == pushes[-1]         # the push the project holds
     assert provenance["origin"]["schema"] == 2 and provenance["origin"]["agent"] == "claude-code"
 
 
@@ -396,7 +420,7 @@ def test_a_study_neurostore_changed_since_the_review_becomes_the_users_own_versi
     assert {m["pmid"] for m in made} == {P0, P1}
     changed = next(m for m in made if m["pmid"] == P0)
     assert len(changed["analyses"]) == 3 and "changed" in changed["metadata"]["synthesizer"]["reason"]
-    assert "V0" not in platform.last("POST", "store", "studysets")["studies"]
+    assert "V0" not in ids(platform.last("POST", "store", "studysets")["studies"])
 
 
 def test_maps_leave_only_when_asked_and_only_once_per_version(platform, api, finished):
@@ -462,8 +486,8 @@ class Person:
     annotation saved, and a decision-edit record of each change (unless `record` is false,
     as for a script, or a Compose without the record)."""
 
-    def __init__(self, platform, review):
-        self.platform = platform
+    def __init__(self, platform, review, channel="browser"):
+        self.platform, self.channel = platform, channel
         self.link = json.loads(compose.link_path(review).read_text())
 
     @property
@@ -486,7 +510,9 @@ class Person:
         if self.platform.decision_edits is not None:
             n = len(self.platform.decision_edits)
             self.platform.decision_edits.append(dict({"decided_by": "synthesizer", "note": None}, **edit,
-                                                     user_id="auth0|user", created_at=f"2026-12-15T10:{n:02d}:00"))
+                                                     user_id="auth0|user", username="ada", channel=self.channel,
+                                                     created_at=(datetime.datetime.now(datetime.timezone.utc) +
+                                                                 datetime.timedelta(minutes=n + 1)).isoformat()))
 
     def column(self, name):
         return next(c for c in self.board["columns"] if c["name"] == name)
@@ -507,21 +533,74 @@ class Person:
                                     "exclusion_tag_id": stub.get("exclusionTag"), "exclusion": None},
                          "after": {"column_id": new["id"], "column": column, "exclusion_tag_id": tag, "exclusion": None}})
 
-    def tick(self, analysis, column, value, record=True):
+    def tick(self, analysis, column, value, record=True, pmid=None):
         row = next(n for n in self.annotation["notes"] if n["analysis"] == analysis)
         before, row["note"][column] = row["note"].get(column), value
         if record:
-            self.record({"kind": "analysis", "item": {"analysis_id": analysis, "study_id": row["study"], "column": column},
-                         "before": {"included": before}, "after": {"included": value}})
+            self.record({"kind": "analysis", "after": {"included": value}, "before": {"included": before},
+                         "item": {"analysis_id": analysis, "study_id": row["study"], "column": column,
+                                  "analysis_name": self.platform.name_of(analysis), "pmid": pmid}})
+
+    def studies(self):
+        return ids(self.studyset["studies"])
+
+    def set_studies(self, studies):
+        self.studyset["studies"] = list(studies)
+
+    def edit_neurostores_study(self, old, clone, pmid, analyses):
+        """What the website does when a person edits a study NeuroStore owns: a clone of their own
+        takes its place in the studyset, and the annotation's notes move to the clone's analyses,
+        matched by name. `analyses` maps each clone analysis id to its name."""
+        self.platform.records[clone] = {"id": clone, "pmid": pmid,
+                                        "analyses": [{"id": a, "name": n} for a, n in analyses.items()]}
+        self.set_studies([clone if s == old else s for s in self.studies()])
+        by_name = {self.platform.name_of(n["analysis"]): n for n in self.annotation["notes"] if n["study"] == old}
+        notes = [n for n in self.annotation["notes"] if n["study"] != old]
+        for a, name in analyses.items():
+            note = (by_name.get(name) or {}).get("note") or {k: False for k in self.annotation["note_keys"]}
+            notes.append({"analysis": a, "study": clone, "note": dict(note)})
+        self.annotation["notes"] = notes
 
 
 def pushed_board(platform):
-    columns = platform.last("PUT", "compose", "projects")["provenance"]["curationMetadata"]["columns"]
+    written = [b[3] for b in platform.bodies if b[0] in ("POST", "PUT") and b[1:3] == ("compose", "projects")
+               or (b[0] == "PUT" and b[1] == "compose" and b[2].startswith("projects/"))]
+    columns = written[-1]["provenance"]["curationMetadata"]["columns"]
     return {s["pmid"] or s["id"]: (c["name"], s.get("exclusionTag")) for c in columns for s in c["stubStudies"]}
 
 
 def pushed_notes(platform):
     return {n["analysis"]: n["note"] for n in platform.last("PUT", "store", "annotations")["notes"]}
+
+
+def pushed_studies(platform):
+    return ids(platform.last("PUT", "store", "studysets")["studies"])
+
+
+def pushed_studyset_pmids(platform, review):
+    """The PMIDs of the review's studies in the last studyset written."""
+    link = json.loads(compose.link_path(review).read_text())
+    own = {made["study_id"]: pmid for pmid, made in (link.get("own_studies") or {}).items()}
+    return {own.get(v) or {"V0": P0}.get(v) or v for v in pushed_studies(platform)}
+
+
+def export_without(review, pmid):
+    """The review's export as it would be had the review left PMID out (its studies and notes)."""
+    nimads = review / "results" / "nimads"
+    studyset = json.loads((nimads / "studyset.json").read_text())
+    annotation = json.loads((nimads / "annotation.json").read_text())
+    kept = [s for s in studyset["studies"] if s["pmid"] != pmid]
+    gone = {a["id"] for s in studyset["studies"] if s["pmid"] == pmid for a in s["analyses"]}
+    (nimads / "studyset.json").write_text(json.dumps(dict(studyset, studies=kept)))
+    (nimads / "annotation.json").write_text(json.dumps(dict(annotation, notes=[
+        n for n in annotation["notes"] if n["analysis_id"] not in gone])))
+    return studyset, annotation
+
+
+def export_restore(review, saved):
+    nimads = review / "results" / "nimads"
+    (nimads / "studyset.json").write_text(json.dumps(saved[0]))
+    (nimads / "annotation.json").write_text(json.dumps(saved[1]))
 
 
 def feedback(review):
@@ -533,8 +612,8 @@ def test_a_persons_fixes_on_compose_are_kept_by_the_next_push_and_reported(platf
     person = Person(platform, finished)
     person.move(P0, "Screening", FOOD_TAG, note="adolescents only")   # the judges included it
     person.move(P6, "Included")                                      # the judges excluded it for I2
-    person.tick("0", "food", False)                                  # the judges selected it
-    person.tick("an0-0", "food", True)                               # P1's analysis, which they did not
+    person.tick("0", "food", False, pmid=P0)                         # the judges selected it
+    person.tick("an0-0", "food", True, pmid=P1)                      # P1's analysis, which they did not
 
     out = compose.push(finished, api, log=lambda m: None)
 
@@ -545,12 +624,22 @@ def test_a_persons_fixes_on_compose_are_kept_by_the_next_push_and_reported(platf
     edits = out["compose_edits"]
     assert edits["kept"] == {"study": 2, "studyset": 0, "analysis": 2} and edits["new_since_last_push"] == edits["kept"]
     assert edits["not_recorded"] == 0 and edits["compose_keeps_a_record"] is True
+    assert edits["last_push_known_from"] == "pushed" and edits["recorded_by_agents"] == 0
+    # Compose keeps the board and the studyset apart until the person syncs them; the push says where.
+    assert edits["board_and_studyset_differ"] == [
+        {"pmid": P0, "board": ["Screening", FOOD_TAG], "in_studyset": True},
+        {"pmid": P6, "board": ["Included", None], "in_studyset": False}]
+    assert P0 in {s for s in pushed_studyset_pmids(platform, finished)}
 
-    # Each edit says who made it and when, from Compose's record.
+    # Each edit says who made it and when, from Compose's record: the username, never the sign-in id.
     standing = json.loads(compose.edits_path(finished).read_text())["edits"]
     assert standing[f"study:{P0}"]["value"] == ["Screening", FOOD_TAG] and standing[f"study:{P0}"]["review"] == ["Included", None]
-    assert standing[f"study:{P0}"]["by"] == "auth0|user" and standing[f"study:{P0}"]["note"] == "adolescents only"
-    assert standing["10000000-0|food"]["recorded"] and standing["10000000-0|food"]["at"] == "2026-12-15T10:02:00"
+    assert standing[f"study:{P0}"]["by"] == "ada" and standing[f"study:{P0}"]["note"] == "adolescents only"
+    assert standing[f"study:{P0}"]["channel"] == "browser"
+    assert standing["10000000-0|food"]["recorded"]
+    assert standing["10000000-0|food"]["at"] == platform.decision_edits[2]["created_at"]
+    assert "auth0|" not in compose.edits_path(finished).read_text()
+    assert "auth0|" not in (finished / "pilot" / "feedback.jsonl").read_text()
     base = json.loads(compose.pushed_path(finished).read_text())
     assert base["studies"][P0] == {"value": ["Screening", FOOD_TAG], "review": ["Included", None]}
     assert base["analyses"]["10000000-0|food"] == dict(base["analyses"]["10000000-0|food"], value=False, review=True)
@@ -614,7 +703,7 @@ def test_records_tags_and_columns_a_person_added_are_left_as_they_are(platform, 
     assert notes["1"]["drug"] is True                     # the review's own columns are still the review's
     edits = out["compose_edits"]
     assert edits["left_alone"] == {"stubs_not_the_reviews": 1, "annotation_columns_not_the_reviews": ["mine"],
-                                   "studies_without_pmid": 0}
+                                   "studies_not_the_reviews": 0}
     assert edits["kept"] == {"study": 0, "studyset": 0, "analysis": 0} and not feedback(finished)
 
 
@@ -624,14 +713,14 @@ def test_a_study_version_a_person_chose_on_compose_is_kept(platform, api, finish
     # The person swaps NeuroStore's version of P0 for a clone they corrected, and selects in it.
     platform.records["C0"] = {"id": "C0", "pmid": P0, "analyses": [{"id": "c0a", "name": "food > neutral"},
                                                                    {"id": "c0b", "name": "drug > neutral"}]}
-    person.studyset["studies"] = ["C0" if s == "V0" else s for s in person.studyset["studies"]]
+    person.set_studies(["C0" if s == "V0" else s for s in person.studies()])
     person.annotation["notes"] = [n for n in person.annotation["notes"] if n["study"] != "V0"] + [
         {"analysis": "c0a", "study": "C0", "note": {"food": True, "drug": False}},
         {"analysis": "c0b", "study": "C0", "note": {"food": False, "drug": False}}]
 
     out = compose.push(finished, api, log=lambda m: None)
 
-    studies = platform.last("PUT", "store", "studysets")["studies"]
+    studies = pushed_studies(platform)
     assert "C0" in studies and "V0" not in studies and len(studies) == 2
     notes = pushed_notes(platform)
     assert notes["c0a"] == {"food": True, "drug": False} and notes["c0b"] == {"food": False, "drug": False}
@@ -644,9 +733,9 @@ def test_a_study_version_a_person_chose_on_compose_is_kept(platform, api, finish
     assert not feedback(finished)                          # coordinate edits are kept, not learned from
 
     # Put back, it is the review's again.
-    person.studyset["studies"] = ["V0" if s == "C0" else s for s in person.studyset["studies"]]
+    person.set_studies(["V0" if s == "C0" else s for s in person.studies()])
     out = compose.push(finished, api, log=lambda m: None)
-    assert out["compose_edits"]["withdrawn"]["studyset"] == 1 and "V0" in platform.last("PUT", "store", "studysets")["studies"]
+    assert out["compose_edits"]["withdrawn"]["studyset"] == 1 and "V0" in pushed_studies(platform)
 
 
 def test_the_users_own_version_edited_on_compose_is_not_replaced(platform, api, finished):
@@ -661,7 +750,7 @@ def test_the_users_own_version_edited_on_compose_is_not_replaced(platform, api, 
     out = compose.push(finished, api, log=lambda m: None)
 
     assert len(platform.made("POST", "store", "studies")) == 1        # none made over the person's
-    assert own in platform.last("PUT", "store", "studysets")["studies"]
+    assert own in pushed_studies(platform)
     standing = json.loads(compose.edits_path(finished).read_text())["edits"][f"studyset:{P1}"]
     assert standing["value"] == own and standing["label"] == "edited in Compose"
     assert out["compose_edits"]["kept"]["studyset"] == 1
@@ -738,10 +827,10 @@ def test_pull_records_the_fixes_and_their_feedback_and_writes_nothing_to_compose
     assert pushed_board(platform)["10000002"] == ("Included", None) and pushed_notes(platform)["an0-0"]["drug"] is True
 
 
-def test_the_first_push_of_an_older_project_keeps_every_difference_as_not_recorded(platform, api, finished):
+def test_without_its_pushed_record_a_push_reads_the_last_push_from_the_project(platform, api, finished):
     compose.push(finished, api, log=lambda m: None)
-    compose.pushed_path(finished).unlink()                 # pushed before pushed.json existed,
-    platform.decision_edits = None                         # to a Compose that keeps no record of edits
+    compose.pushed_path(finished).unlink()                 # the folder lost its record of the push,
+    platform.decision_edits = None                         # on a Compose that keeps no record of edits
     person = Person(platform, finished)
     person.move(P6, "Included")
     person.tick("0", "food", False)
@@ -749,10 +838,216 @@ def test_the_first_push_of_an_older_project_keeps_every_difference_as_not_record
     out = compose.push(finished, api, log=lambda m: None)
 
     edits = out["compose_edits"]
+    assert edits["last_push_known_from"] == "rebuilt"
     assert edits["kept"] == {"study": 1, "studyset": 0, "analysis": 1} and edits["not_recorded"] == 2
     assert edits["compose_keeps_a_record"] is False
     standing = json.loads(compose.edits_path(finished).read_text())["edits"]
     assert {k: e["recorded"] for k, e in standing.items()} == {f"study:{P6}": False, "10000000-0|food": False}
     assert pushed_board(platform)[P6] == ("Included", None) and pushed_notes(platform)["0"]["food"] is False
+    # Found against what the last push decided, an unrecorded edit is still a person's.
     assert "no record" in next(r for r in feedback(finished) if r["pmid"] == P6)["note"]
+    assert json.loads(compose.pushed_path(finished).read_text())["project_push_id"] == \
+        platform.last("PUT", "compose", "projects")["provenance"]["origin"]["push_id"]
+
+
+def test_the_first_push_of_a_project_older_than_the_review_tab_keeps_differences_and_learns_nothing(
+        platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    compose.pushed_path(finished).unlink()
+    person = Person(platform, finished)
+    person.project["provenance"].pop("synthesizerReview")   # pushed before the review document existed
+    person.project["provenance"]["origin"].pop("push_id")
+    platform.decision_edits = None
+    person.move(P6, "Included")
+    person.tick("0", "food", False)
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    edits = out["compose_edits"]
+    assert edits["last_push_known_from"] == "none" and edits["not_recorded"] == 2
+    assert edits["kept"] == {"study": 1, "studyset": 0, "analysis": 1}
+    assert pushed_board(platform)[P6] == ("Included", None) and pushed_notes(platform)["0"]["food"] is False
+    # Without any record of the last push, a difference may be the review's own change: kept, never learned.
+    assert not feedback(finished) and edits["feedback"] == {"disagree": 0, "agree": 0}
     assert compose.pushed_path(finished).exists()
+
+
+def test_a_study_or_record_new_to_the_review_is_not_taken_for_a_removal(platform, api, finished):
+    saved = export_without(finished, P1)                   # the first push left P1 out of the studyset
+    compose.push(finished, api, log=lambda m: None)
+    assert pushed_board(platform)[P1] == ("Eligibility", compose.TAG_NO_COORDINATES["id"])
+    export_restore(finished, saved)                        # tuned criteria now include it,
+    records = finished / "search" / "records.jsonl"        # and a wider search finds another record
+    records.write_text(records.read_text() + json.dumps({"pmid": "10000030", "title": "Paper 10000030",
+                                                         "abstract": "New.", "journal": "J", "year": 2011}) + "\n")
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    own = json.loads(compose.link_path(finished).read_text())["own_studies"][P1]["study_id"]
+    assert own in pushed_studies(platform) and "an" in "".join(pushed_notes(platform))
+    assert pushed_board(platform)[P1] == ("Included", None)
+    assert pushed_board(platform)["10000030"] == ("Identification", None)
+    assert json.loads(compose.edits_path(finished).read_text())["edits"] == {}
+    assert out["compose_edits"]["kept"] == {"study": 0, "studyset": 0, "analysis": 0}
+
+
+def test_a_stale_pushed_record_gives_way_to_the_push_the_project_holds(platform, api, finished, tmp_path):
+    saved = export_without(finished, P1)
+    compose.push(finished, api, log=lambda m: None)
+    stale = compose.pushed_path(finished).read_text()      # e.g. a copy restored from before the next push
+    export_restore(finished, saved)
+    compose.push(finished, api, log=lambda m: None)        # P1 in, as the project now holds
+    compose.pushed_path(finished).write_text(stale)
+    export_without(finished, P1)                           # and an amendment takes it out again
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    assert out["compose_edits"]["last_push_known_from"] == "rebuilt"
+    assert P1 not in pushed_studyset_pmids(platform, finished)
+    assert pushed_board(platform)[P1] == ("Eligibility", compose.TAG_NO_COORDINATES["id"])
+    assert json.loads(compose.edits_path(finished).read_text())["edits"] == {}
+    assert not feedback(finished)
+
+
+def test_an_amendment_lands_on_a_project_whose_pushed_record_is_missing(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    compose.pushed_path(finished).unlink()
+    export_without(finished, P1)                           # the amended review drops P1
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    assert out["compose_edits"]["last_push_known_from"] == "rebuilt"
+    assert pushed_board(platform)[P1] == ("Eligibility", compose.TAG_NO_COORDINATES["id"])
+    assert P1 not in pushed_studyset_pmids(platform, finished)
+    assert json.loads(compose.edits_path(finished).read_text())["edits"] == {} and not feedback(finished)
+
+
+def test_a_study_a_person_edited_on_compose_keeps_the_reviews_analyses_by_name(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    person.tick("0", "food", False, pmid=P0)               # recorded against NeuroStore's analysis
+    # Then they correct a peak: the website clones NeuroStore's study and renames its analyses.
+    person.edit_neurostores_study("V0", "C0", P0, {"c0a": "food > neutral", "c0b": "drug > neutral",
+                                                   "c0c": "food > neutral, obese", "c0x": "an added contrast"})
+    person.tick("c0x", "food", True, record=False)
+    annotation = finished / "results" / "nimads" / "annotation.json"   # and the review drops one analysis
+    exported = json.loads(annotation.read_text())
+    for n in exported["notes"]:
+        if n["analysis_id"] == f"{P0}-2":
+            n["note"]["food"] = False
+    annotation.write_text(json.dumps(exported))
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    notes = pushed_notes(platform)
+    assert notes["c0a"]["food"] is False                   # the person's tick, on the clone's analysis
+    assert notes["c0b"]["drug"] is True                    # the review's decisions, matched by name
+    assert notes["c0c"]["food"] is False                   # the review's change lands on the clone
+    assert notes["c0x"]["food"] is True                    # an analysis only the person's version has
+    standing = json.loads(compose.edits_path(finished).read_text())["edits"]
+    assert standing["10000000-0|food"]["analysis_id"] == "c0a" and standing["10000000-0|food"]["recorded"]
+    assert standing[f"studyset:{P0}"]["value"] == "C0"
+    assert out["compose_edits"]["kept"] == {"study": 0, "studyset": 1, "analysis": 1}
+    assert out["compose_edits"]["recorded_but_not_in_effect"] == []   # the record names NeuroStore's analysis
+
+    # The study leaves the studyset: the edits to its analyses go with it, and are not learned again.
+    person.set_studies([s for s in person.studies() if s != "C0"])
+    person.annotation["notes"] = [n for n in person.annotation["notes"] if n["study"] != "C0"]
+    out = compose.push(finished, api, log=lambda m: None)
+    assert out["compose_edits"]["gone"] == ["10000000-0|food"]
+    assert "10000000-0|food" not in json.loads(compose.edits_path(finished).read_text())["edits"]
+
+
+def test_a_save_to_the_annotation_during_a_push_stops_it_before_the_annotation(platform, api, finished, monkeypatch):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    resolve = compose.resolve_studies
+
+    def resolve_while_the_browser_saves(*args, **kwargs):
+        out = resolve(*args, **kwargs)
+        person.tick("1", "drug", False, pmid=P0)           # saved after the push read the annotation
+        return out
+    monkeypatch.setattr(compose, "resolve_studies", resolve_while_the_browser_saves)
+    puts = {k: len(platform.made("PUT", s, k)) for s, k in (("store", "annotations"), ("compose", "projects"))}
+
+    with pytest.raises(compose.ComposeError, match="annotation was changed on Compose") as stopped:
+        compose.push(finished, api, log=lambda m: None)
+    assert stopped.value.status == 409 and "the annotation and the project were not" in str(stopped.value)
+    assert {k: len(platform.made("PUT", s, k)) for s, k in (("store", "annotations"), ("compose", "projects"))} == puts
+
+    monkeypatch.setattr(compose, "resolve_studies", resolve)
+    out = compose.push(finished, api, log=lambda m: None)
+    assert pushed_notes(platform)["1"]["drug"] is False and out["compose_edits"]["kept"]["analysis"] == 1
+
+
+def test_a_save_to_the_studyset_during_a_push_stops_it_before_the_studyset(platform, api, finished, monkeypatch):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    resolve = compose.resolve_studies
+
+    def resolve_while_the_browser_saves(*args, **kwargs):
+        out = resolve(*args, **kwargs)
+        person.set_studies([s for s in person.studies() if s != "V0"])
+        return out
+    monkeypatch.setattr(compose, "resolve_studies", resolve_while_the_browser_saves)
+    puts = len(platform.made("PUT", "store", "studysets"))
+
+    with pytest.raises(compose.ComposeError, match="studyset was changed on Compose") as stopped:
+        compose.push(finished, api, log=lambda m: None)
+    assert "Nothing in the project, studyset or annotation was written" in str(stopped.value)
+    assert len(platform.made("PUT", "store", "studysets")) == puts
+
+
+def test_an_edit_compose_recorded_but_does_not_hold_is_reported(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    _, stub = person.where(P6)                             # recorded, but the save itself failed
+    person.record({"kind": "study", "item": {"stub_id": stub["id"], "pmid": P6},
+                   "before": {"column": "Screening", "exclusion_tag_id": FOOD_TAG},
+                   "after": {"column": "Included", "exclusion_tag_id": None}})
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    missing = out["compose_edits"]["recorded_but_not_in_effect"]
+    assert missing == [{"kind": "study", "pmid": P6, "recorded": ["Included", None], "compose": ["Screening", FOOD_TAG],
+                        "by": "ada", "at": platform.decision_edits[0]["created_at"]}]
+    assert pushed_board(platform)[P6] == ("Screening", FOOD_TAG) and out["compose_edits"]["kept"]["study"] == 0
+
+
+def test_an_edit_an_agent_recorded_is_kept_but_never_learned_from(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    agent = Person(platform, finished, channel="agent-app")
+    agent.move(P6, "Included")
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    assert pushed_board(platform)[P6] == ("Included", None) and out["compose_edits"]["kept"]["study"] == 1
+    assert out["compose_edits"]["recorded_by_agents"] == 1
+    assert not feedback(finished)
+
+
+def test_the_dry_run_of_a_pushed_review_previews_what_compose_keeps_with_reads_only(platform, api, finished, capsys):
+    compose.push(finished, api, log=lambda m: None)
+    Person(platform, finished).move(P6, "Included")        # someone fixed things on Compose,
+    export_without(finished, P1)                           # and the criteria changed since
+    sent = len([c for c in platform.calls if c[0] != "GET"])
+    edits_before = compose.edits_path(finished).exists()
+
+    assert compose.main(["push", str(finished), "--dry-run"]) == 0
+    preview = json.loads(capsys.readouterr().out)["compose_edits"]
+
+    assert preview["read"] and preview["kept"]["study"] == 1
+    assert preview["standing"][f"study:{P6}"]["value"] == ["Included", None]
+    assert preview["standing"][f"study:{P6}"]["by"] == "ada"
+    changes = preview["the_reviews_changes"]
+    assert {"pmid": P1, "from": ["Included", None], "to": ["Eligibility", compose.TAG_NO_COORDINATES["id"]],
+            "held_by_an_edit": False} in changes["study"]
+    assert [c["pmid"] for c in changes["studyset"]] == [P1]
+    assert preview["board_and_studyset_differ"] == [{"pmid": P6, "board": ["Included", None], "in_studyset": False}]
+    assert preview["feedback"] == {"disagree": 1, "agree": 0}   # what a push would add; nothing is written
+    assert len([c for c in platform.calls if c[0] != "GET"]) == sent
+    assert compose.edits_path(finished).exists() == edits_before and not feedback(finished)
+
+    api.tokens.path.unlink()                               # signed out: the plan, and why Compose was not read
+    assert compose.main(["push", str(finished), "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["compose_edits"]["read"] is False

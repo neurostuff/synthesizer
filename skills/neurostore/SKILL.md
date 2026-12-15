@@ -283,10 +283,18 @@ true`): offer it without being asked. For other reviews, push when the user asks
    `email` it reports: the project will belong to that account, and only that account
    can open it on Compose while it is private. A user with several Google accounts may
    have approved with another one; `logout` and sign in again if so.
-4. **`push REVIEW`.** Give the user `url`. Report `studies.own_version` if it is above
+4. **Pushing again to a project (`status` says `pushed`): preview first.** Run
+   `push REVIEW --dry-run` (it reads Compose, writes nothing) and look at `compose_edits`.
+   If it keeps any edits (`standing`), or lists `recorded_but_not_in_effect` or
+   `board_and_studyset_differ`, show the user what the push would keep, which of the
+   review's changed decisions (`the_reviews_changes`) land and which a person's edit holds,
+   and ask before pushing. A user who fixed things on Compose and wants only the criteria
+   they applied needs no push: `pull REVIEW`, then propose criteria edits (below).
+5. **`push REVIEW`.** Give the user `url`. Report `studies.own_version` if it is above
    zero and `no_longer_in_the_protocol` if it is not empty. If `compose_edits` kept any
    edits or specifications, say how many, of what kind, and that they stand over the
-   review's decisions.
+   review's decisions; name any `board_and_studyset_differ`, which the user syncs on
+   Compose ("Fix this issue").
 
 **Maps and visibility are the user's decision.**
 - The project is private and the maps are held back unless the user says otherwise.
@@ -296,8 +304,9 @@ true`): offer it without being asked. For other reviews, push when the user asks
   asks for a public project in so many words.
 
 **Failures.** Exit 4 is the platform refusing or failing: show `error`, then run the same
-push again, which continues from the last record it made. An `error` saying the project
-was saved on Compose during the push means the browser saved meanwhile: push again. Exit 3 is a sign-in that
+push again, which continues from the last record it made. An `error` saying the project,
+studyset or annotation was changed on Compose during the push means someone saved it
+meanwhile: say what it says was and wasn't written, and push again. Exit 3 is a sign-in that
 expired: sign in again. Don't delete `REVIEW/compose/link.json` to "start clean": the
 next push would make a second project.
 
@@ -306,8 +315,9 @@ updated.
 
 **Fixes made on Compose.** A person can move a record, tick or untick an analysis, or
 swap a study's version on Compose. Every push keeps those fixes (`references/compose-push.md`,
-"A person's fixes on Compose"), and the ones that disagree with the judges become
-verdicts in `REVIEW/pilot/feedback.jsonl` (`via: compose`). When the user wants the
+"A person's fixes on Compose"), and a person's fixes that disagree with the judges become
+verdicts in `REVIEW/pilot/feedback.jsonl` (`via: compose`); edits an agent recorded there
+are kept but never learned from. When the user wants the
 criteria tuned from what they fixed on Compose, run `pull REVIEW`, then `pilot.py summary
 REVIEW`, and propose criteria edits from the disagreements as after a pilot
 (cbma-review, steps 4 and 5).
