@@ -200,6 +200,13 @@ project, studyset and annotation as Compose holds them, and those records. It co
 Compose holds with what the review decided and wrote at the last push. What Compose holds is
 the truth for values; the records only say who changed it, when and how.
 
+The project is read with every record on its board (`include_stubs=true`, which Compose
+with curation in tables, neurostuff/neurostore#1977, accepts; a Compose without it refuses
+the parameter, and the read goes without it). A board whose columns come back without their
+records stops the push before it writes anything: read as empty, it would look like a person
+removed every record. Every NUL character is taken out of what a push sends, since Compose
+with curation in tables refuses a project that holds one.
+
 **What the last push decided** comes from one of three places, named in the report as
 `last_push_known_from`:
 - **`pushed`:** `REVIEW/compose/pushed.json`, this folder's record of exactly what its last

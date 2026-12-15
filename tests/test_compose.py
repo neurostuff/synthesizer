@@ -56,6 +56,9 @@ class Platform:
         self.clock = 0
         self.analysis_names = {"0": "food > neutral", "1": "drug > neutral", "2": "food > neutral, obese",
                                "9": "fixation"}
+        self.queries = []                               # (method, path, query) of every request
+        self.refused_params = set()                     # query parameters this Compose's spec does not have
+        self.stubless = False                           # a project read leaves the board's records out
 
     def name_of(self, analysis):
         """An analysis's name, as NeuroStore adds it to each note of an annotation."""
@@ -103,6 +106,8 @@ class Platform:
                                     "scope": "openid read write offline_access"}).encode()
         service = "store" if url.startswith(env["store"]) else "compose"
         path = parts.path[len(urllib.parse.urlsplit(env[service]).path):].strip("/")
+        query = dict(urllib.parse.parse_qsl(parts.query))
+        self.queries.append((method, path, query))
         self.calls.append((method, service, path))
         self.headers.append((method, service, path, dict(headers)))
         assert headers["Authorization"].startswith("Bearer h.")
@@ -125,6 +130,14 @@ class Platform:
             rows = [dict(e, id=f"de{i}", project_id=rid.split("/")[0]) for i, e in enumerate(self.decision_edits)]
             return 200, json.dumps({"results": rows, "metadata": {"total_count": len(rows)}}).encode()
         if method == "GET":
+            extra = sorted(set(query) & self.refused_params)
+            if extra:
+                return 400, json.dumps({"detail": f"Extra query parameter(s) {', '.join(extra)} not in spec"}).encode()
+            if kind == "projects" and self.stubless and rid in self.records:
+                record = json.loads(json.dumps(self.records[rid]))
+                for column in record["provenance"]["curationMetadata"]["columns"]:
+                    column.pop("stubStudies", None)
+                return 200, json.dumps(record).encode()
             if kind == "studies" and rid in self.live:
                 return 200, json.dumps({"id": rid, "analyses": self.live[rid]}).encode()
             if rid not in self.records:
@@ -1235,3 +1248,50 @@ def test_pull_writes_the_project_as_compose_holds_it_beside_the_reviews(platform
     assert remote["compose"]["meta_analyses"][0]["specification"]["corrector"]["type"] == "FDRCorrector"
     assert local["compose"]["meta_analyses"][0]["specification"]["corrector"]["type"] == "FWECorrector"
     assert remote["local"]["compose"]["project"] == person.link["project_id"] and remote["local"]["read_at"]
+
+
+def test_a_project_read_asks_for_every_record_and_stops_asking_where_compose_refuses(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    compose.push(finished, api, log=lambda m: None)
+    project = compose.load_link(finished)["project_id"]
+    asked = [q for m, p, q in platform.queries if m == "GET" and p == f"projects/{project}" and "include_stubs" in q]
+    assert asked and all(q["include_stubs"] == "true" for q in asked)
+
+    platform.refused_params = {"include_stubs"}             # a Compose without curation in tables
+    platform.queries.clear()
+    out = compose.push(finished, api, log=lambda m: None)
+
+    reads = [q for m, p, q in platform.queries if m == "GET" and p == f"projects/{project}"]
+    assert out["pushed"] and reads[0] == {"include_stubs": "true"} and len(reads) >= 3
+    assert all("include_stubs" not in q for q in reads[1:]) and len(pushed_board(platform)) == 30
+
+
+def test_a_board_read_without_its_records_stops_the_push_before_it_writes(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    Person(platform, finished).move(P6, "Included")
+    writes = api.n_writes
+    platform.stubless = True
+
+    with pytest.raises(compose.ComposeError, match="without its records"):
+        compose.push(finished, api, log=lambda m: None)
+
+    assert api.n_writes == writes
+    platform.stubless = False
+    person = Person(platform, finished)
+    assert sum(len(c["stubStudies"]) for c in person.board["columns"]) == 30 and person.where(P6)[0]["name"] == "Included"
+
+
+def test_nul_characters_never_reach_compose(platform, api, finished):
+    records = finished / "search" / "records.jsonl"
+    rows = [json.loads(line) for line in records.read_text().splitlines()]
+    for row in rows:
+        if row["pmid"] == P6:
+            row.update(title="Paper\x00 6", abstract="An abstract\x00 with a NUL.")
+    records.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    compose.push(finished, api, log=lambda m: None)
+
+    assert "\\u0000" not in json.dumps(platform.bodies)
+    stub = next(s for c in platform.last("POST", "compose", "projects")["provenance"]["curationMetadata"]["columns"]
+                for s in c["stubStudies"] if s["pmid"] == P6)
+    assert (stub["title"], stub["abstractText"]) == ("Paper 6", "An abstract with a NUL.")

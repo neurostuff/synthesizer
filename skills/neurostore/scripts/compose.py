@@ -650,6 +650,19 @@ QUOTE_LENGTH = 400        # characters kept of each quote
 QUOTES_PER_DECISION = 4
 
 
+def storable(value):
+    """`value` with every NUL character taken out of its strings. Compose with curation in tables
+    (neurostuff/neurostore#1977) refuses a whole project that holds one, and a record's title or
+    abstract, or a judge's quote, can carry one from the text it came from."""
+    if isinstance(value, str):
+        return value.replace("\x00", "") if "\x00" in value else value
+    if isinstance(value, dict):
+        return {storable(k): storable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [storable(v) for v in value]
+    return value
+
+
 def _clip(text, limit: int) -> Optional[str]:
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
@@ -870,7 +883,7 @@ def build_plan(review: Path) -> dict:
                   "records": bool(ledger.text_records(rv.spec)), "combined": bool(rv.combined)},
         "counts": counts,
     }
-    return {
+    return storable({
         "review": str(review), "name": rv.spec.get("name") or review.name,
         "description": " ".join(str(rv.spec.get("objective") or "").split()),
         "records_mode": bool(ledger.text_records(rv.spec)), "combined": bool(rv.combined),
@@ -878,7 +891,7 @@ def build_plan(review: Path) -> dict:
         "review_document": build_review(rv, studyset, counts),
         "pending": {s: (status.get(k) or {}).get("pending", 0) for s, k in
                     (("abstract", "abstract_screening"), ("fulltext", "fulltext_screening"))},
-    }
+    })
 
 
 def describe(plan: dict, link: dict, public: bool, maps: bool) -> dict:
@@ -1182,11 +1195,38 @@ def _annotation_changed(before: dict, after: Optional[dict]) -> bool:
     return any(after["notes"][a]["note"] != row["note"] for a, row in before["notes"].items() if a in after["notes"])
 
 
+def read_project(api: Api, project_id: str) -> Optional[dict]:
+    """The project with every record on its curation board, or None if it is gone.
+
+    Compose with curation in tables (neurostuff/neurostore#1977) may one day leave the records out
+    of a project read unless `include_stubs` asks for them; a Compose without that parameter
+    refuses it with 400, so it is asked for and, once refused, left off for this session. A board
+    whose columns come back without their records is never read as empty: the push would take
+    every record as removed by a person and delete them all."""
+    path = f"projects/{project_id}"
+    if getattr(api, "stubs_param", True):
+        try:
+            project = api.call("GET", "compose", path, params={"include_stubs": "true"}, missing_ok=True)
+        except ComposeError as exc:
+            if exc.status != 400 or "include_stubs" not in str(exc):
+                raise
+            api.stubs_param = False
+            project = api.call("GET", "compose", path, missing_ok=True)
+    else:
+        project = api.call("GET", "compose", path, missing_ok=True)
+    columns = (((project or {}).get("provenance") or {}).get("curationMetadata") or {}).get("columns") or []
+    if any(not isinstance(c, dict) or not isinstance(c.get("stubStudies"), list) for c in columns):
+        raise ComposeError(f"Compose sent project {project_id}'s curation board without its records, so this push "
+                           f"cannot tell what a person changed there; nothing was written. Update Synthesizer, or "
+                           f"report this if it is up to date.")
+    return project
+
+
 def read_compose(api: Api, link: dict, known: Dict[str, str]) -> dict:
     """The project, studyset and annotation as they stand on the platform now, and Compose's
     record of the edits made to them. `known` maps study version ids the review knows to their
     PMIDs; any other version is looked up."""
-    project = api.call("GET", "compose", f"projects/{link['project_id']}", missing_ok=True)
+    project = read_project(api, link["project_id"])
     if project is None:
         raise ComposeError(f"project {link['project_id']} is gone from Compose; remove compose/link.json to push "
                            f"this review as a new project", 404)
