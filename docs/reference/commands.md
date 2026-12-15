@@ -166,6 +166,7 @@ Puts a finished review in your Neurosynth Compose account as a project. See [You
 | `compose.py logout` | Revokes the sign-in and removes it from this computer |
 | `compose.py status REVIEW` | Says whether the review can be pushed, whether it was, and what a push would send |
 | `compose.py push REVIEW` | Creates the project, or updates it if the review was pushed before. `--dry-run` sends nothing and lists what would be sent. `--public` makes the project public. `--maps` uploads the maps, which Compose stores in a public NeuroVault collection; `--no-maps` holds them back. |
+| `compose.py pull REVIEW` | Reads the fixes made to the project on Compose (records moved, analyses ticked, study versions swapped), records them in `compose/edits.json`, and adds the ones that disagree with the judges to your feedback. Sends nothing. A push does this first and keeps the fixes. |
 | `compose.py decline REVIEW` | Records that you don't want this review pushed, so the agent stops offering |
 
 `compose.py --env staging ...` targets the staging platform.

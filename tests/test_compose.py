@@ -45,11 +45,20 @@ class Platform:
         self.live = {"V0": ["0", "1", "2", "9"]}        # NeuroStore's study versions and their analyses
         self.uploads = []
         self.refreshes = 0
+        self.decision_edits = []                        # Compose's records of a person's edits; None: no endpoint
+        self.clock = 0
+
+    def saved(self, record):
+        """Compose stamps a project's updated_at on every save, by a push or by the browser."""
+        self.clock += 1
+        record["updated_at"] = f"2026-12-15T09:{self.clock:02d}:00"
 
     def _new(self, kind, body):
         self.n += 1
-        record = dict(body, id=f"{kind}{self.n}")
+        record = dict(json.loads(json.dumps(body)), id=f"{kind}{self.n}")
         self.records[record["id"]] = record
+        if kind == "projects":
+            self.saved(record)
         return record
 
     def __call__(self, method, url, data, headers):
@@ -94,12 +103,19 @@ class Platform:
         body = json.loads(data) if data else None
         self.bodies.append((method, service, path, body))
         kind, _, rid = path.partition("/")
+        if method == "GET" and kind == "projects" and rid.endswith("/decision-edits"):
+            if self.decision_edits is None:
+                return 404, b"{}"
+            rows = [dict(e, id=f"de{i}", project_id=rid.split("/")[0]) for i, e in enumerate(self.decision_edits)]
+            return 200, json.dumps({"results": rows, "metadata": {"total_count": len(rows)}}).encode()
         if method == "GET":
             if kind == "studies" and rid in self.live:
                 return 200, json.dumps({"id": rid, "analyses": self.live[rid]}).encode()
             return (200, json.dumps(self.records[rid]).encode()) if rid in self.records else (404, b"{}")
         if method == "PUT":
-            self.records[rid].update(body)
+            self.records[rid].update(json.loads(json.dumps(body)))
+            if kind == "projects":
+                self.saved(self.records[rid])
             return 200, json.dumps(self.records[rid]).encode()
         if kind == "studies":
             body = dict(body, analyses=[dict(a, id=f"an{self.n}-{i}") for i, a in enumerate(body["analyses"])])
@@ -296,7 +312,7 @@ def test_every_request_of_a_push_says_which_agent_and_tool_made_it(platform, api
     assert [p["push_id"] for p in link["pushes"]] == list(dict.fromkeys(pushes))
 
     provenance = platform.last("PUT", "compose", "projects")["provenance"]
-    assert provenance["managed"] == {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"]}
+    assert provenance["managed"] == {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"], "keeps": "edits"}
     assert provenance["origin"]["schema"] == 2 and provenance["origin"]["agent"] == "claude-code"
 
 
@@ -431,3 +447,312 @@ def test_the_dry_run_sends_nothing(platform, finished, capsys):
     assert plan["dry_run"] and plan["studies"] == {"in_studyset": 2, "linked_to_neurostore": 1, "as_your_own_version": 1,
                                                    "own_version_pmids": [P1]}
     assert platform.calls == [] and not compose.link_path(finished).exists()
+
+
+# --------------------------------------------------------------------------- #
+# A person's fixes on Compose outlast the next push
+# --------------------------------------------------------------------------- #
+
+pilot = load("pilot", ROOT / "skills/cbma-review/scripts/pilot.py")
+FOOD_TAG, P6 = "synthesizer_abstract_I2", "10000006"   # P6 was excluded at the abstract for I2
+
+
+class Person:
+    """Someone fixing the pushed project on Compose as the website does: the board or the
+    annotation saved, and a decision-edit record of each change (unless `record` is false,
+    as for a script, or a Compose without the record)."""
+
+    def __init__(self, platform, review):
+        self.platform = platform
+        self.link = json.loads(compose.link_path(review).read_text())
+
+    @property
+    def project(self):
+        return self.platform.records[self.link["project_id"]]
+
+    @property
+    def board(self):
+        return self.project["provenance"]["curationMetadata"]
+
+    @property
+    def annotation(self):
+        return self.platform.records[self.link["annotation_id"]]
+
+    @property
+    def studyset(self):
+        return self.platform.records[self.link["studyset_id"]]
+
+    def record(self, edit):
+        if self.platform.decision_edits is not None:
+            n = len(self.platform.decision_edits)
+            self.platform.decision_edits.append(dict({"decided_by": "synthesizer", "note": None}, **edit,
+                                                     user_id="auth0|user", created_at=f"2026-12-15T10:{n:02d}:00"))
+
+    def column(self, name):
+        return next(c for c in self.board["columns"] if c["name"] == name)
+
+    def where(self, pmid):
+        sid = compose.stub_id(pmid)
+        return next(((c, s) for c in self.board["columns"] for s in c["stubStudies"] if s["id"] == sid), (None, None))
+
+    def move(self, pmid, column, tag=None, record=True, note=None):
+        old, stub = self.where(pmid)
+        old["stubStudies"].remove(stub)
+        new = self.column(column)
+        new["stubStudies"].append(dict(stub, exclusionTag=tag))
+        self.platform.saved(self.project)
+        if record:
+            self.record({"kind": "study", "item": {"stub_id": stub["id"], "pmid": pmid}, "note": note,
+                         "before": {"column_id": old["id"], "column": old["name"],
+                                    "exclusion_tag_id": stub.get("exclusionTag"), "exclusion": None},
+                         "after": {"column_id": new["id"], "column": column, "exclusion_tag_id": tag, "exclusion": None}})
+
+    def tick(self, analysis, column, value, record=True):
+        row = next(n for n in self.annotation["notes"] if n["analysis"] == analysis)
+        before, row["note"][column] = row["note"].get(column), value
+        if record:
+            self.record({"kind": "analysis", "item": {"analysis_id": analysis, "study_id": row["study"], "column": column},
+                         "before": {"included": before}, "after": {"included": value}})
+
+
+def pushed_board(platform):
+    columns = platform.last("PUT", "compose", "projects")["provenance"]["curationMetadata"]["columns"]
+    return {s["pmid"] or s["id"]: (c["name"], s.get("exclusionTag")) for c in columns for s in c["stubStudies"]}
+
+
+def pushed_notes(platform):
+    return {n["analysis"]: n["note"] for n in platform.last("PUT", "store", "annotations")["notes"]}
+
+
+def feedback(review):
+    return [r for r in compose.ledger.read_jsonl(review / "pilot" / "feedback.jsonl") if r.get("via") == "compose"]
+
+
+def test_a_persons_fixes_on_compose_are_kept_by_the_next_push_and_reported(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    person.move(P0, "Screening", FOOD_TAG, note="adolescents only")   # the judges included it
+    person.move(P6, "Included")                                      # the judges excluded it for I2
+    person.tick("0", "food", False)                                  # the judges selected it
+    person.tick("an0-0", "food", True)                               # P1's analysis, which they did not
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    board, notes = pushed_board(platform), pushed_notes(platform)
+    assert board[P0] == ("Screening", FOOD_TAG) and board[P6] == ("Included", None)
+    assert board[P1] == ("Included", None) and board["10000007"] == ("Screening", FOOD_TAG)
+    assert notes["0"]["food"] is False and notes["an0-0"]["food"] is True and notes["2"]["food"] is True
+    edits = out["compose_edits"]
+    assert edits["kept"] == {"study": 2, "studyset": 0, "analysis": 2} and edits["new_since_last_push"] == edits["kept"]
+    assert edits["not_recorded"] == 0 and edits["compose_keeps_a_record"] is True
+
+    # Each edit says who made it and when, from Compose's record.
+    standing = json.loads(compose.edits_path(finished).read_text())["edits"]
+    assert standing[f"study:{P0}"]["value"] == ["Screening", FOOD_TAG] and standing[f"study:{P0}"]["review"] == ["Included", None]
+    assert standing[f"study:{P0}"]["by"] == "auth0|user" and standing[f"study:{P0}"]["note"] == "adolescents only"
+    assert standing["10000000-0|food"]["recorded"] and standing["10000000-0|food"]["at"] == "2026-12-15T10:02:00"
+    base = json.loads(compose.pushed_path(finished).read_text())
+    assert base["studies"][P0] == {"value": ["Screening", FOOD_TAG], "review": ["Included", None]}
+    assert base["analyses"]["10000000-0|food"] == dict(base["analyses"]["10000000-0|food"], value=False, review=True)
+
+    # The disagreements with the judges become feedback, at the stage that made the decision.
+    rows = {(r["stage"], r["pmid"], r.get("target")): r for r in feedback(finished)}
+    assert set(rows) == {("abstract", P0, None), ("abstract", P6, None), ("selection", P1, "food")}
+    assert rows[("abstract", P0, None)]["criteria"] == ["I2"] and rows[("abstract", P0, None)]["judged"] == "include"
+    assert "adolescents only" in rows[("abstract", P0, None)]["note"]
+    assert rows[("abstract", P6, None)]["criteria"] == ["I2"] and rows[("abstract", P6, None)]["judged"] == "exclude"
+    assert rows[("selection", P1, "food")]["analysis_id"] == f"{P1}-0"
+    assert all(r["verdict"] == "disagree" for r in rows.values())   # P0-0 has no current selection decision
+
+    # The next push keeps them again, and learns nothing twice.
+    again = compose.push(finished, api, log=lambda m: None)["compose_edits"]
+    assert again["kept"] == edits["kept"] and again["new_since_last_push"] == {"study": 0, "studyset": 0, "analysis": 0}
+    assert pushed_board(platform)[P0] == ("Screening", FOOD_TAG) and pushed_notes(platform)["0"]["food"] is False
+    assert len(feedback(finished)) == 3 and again["feedback"] == {"disagree": 0, "agree": 0}
+
+
+def test_a_fix_set_back_to_the_judges_decision_is_withdrawn(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    person.move(P6, "Included")
+    compose.push(finished, api, log=lambda m: None)
+    person.move(P6, "Screening", FOOD_TAG)
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    assert out["compose_edits"]["withdrawn"]["study"] == 1 and out["compose_edits"]["kept"]["study"] == 0
+    assert json.loads(compose.edits_path(finished).read_text())["edits"] == {}
+    assert pushed_board(platform)[P6] == ("Screening", FOOD_TAG)
+    # The person agrees with the judges now: the latest verdict on that decision says so.
+    assert [r["verdict"] for r in feedback(finished) if r["pmid"] == P6] == ["disagree", "agree"]
+    summary = pilot.cmd_summary(compose.ledger.Review(finished))["abstract"]
+    assert summary["agree"] == 1 and summary["disagree"] == 0
+
+
+def test_records_tags_and_columns_a_person_added_are_left_as_they_are(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    theirs = {"id": "theirs-1", "pmid": "", "title": "A paper the person added", "exclusionTag": None, "tags": []}
+    person.column("Identification")["stubStudies"].append(theirs)
+    flag = {"id": "flag", "label": "check with James", "isExclusionTag": False, "isAssignable": True}
+    person.board["infoTags"].append(flag)
+    person.where(P0)[1]["tags"] = [flag]
+    person.annotation["note_keys"]["mine"] = {"type": "boolean", "order": 9, "default": False}
+    for row in person.annotation["notes"]:
+        row["note"]["mine"] = row["analysis"] == "1"
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    columns = platform.last("PUT", "compose", "projects")["provenance"]["curationMetadata"]
+    assert theirs in next(c for c in columns["columns"] if c["name"] == "Identification")["stubStudies"]
+    assert flag in columns["infoTags"]
+    assert next(s for c in columns["columns"] for s in c["stubStudies"] if s["pmid"] == P0)["tags"] == [flag]
+    annotation = platform.last("PUT", "store", "annotations")
+    assert annotation["note_keys"]["mine"] == {"type": "boolean", "order": 9, "default": False}
+    notes = pushed_notes(platform)
+    assert notes["1"]["mine"] is True and notes["0"]["mine"] is False and notes["an0-0"]["mine"] is False
+    assert notes["1"]["drug"] is True                     # the review's own columns are still the review's
+    edits = out["compose_edits"]
+    assert edits["left_alone"] == {"stubs_not_the_reviews": 1, "annotation_columns_not_the_reviews": ["mine"],
+                                   "studies_without_pmid": 0}
+    assert edits["kept"] == {"study": 0, "studyset": 0, "analysis": 0} and not feedback(finished)
+
+
+def test_a_study_version_a_person_chose_on_compose_is_kept(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    # The person swaps NeuroStore's version of P0 for a clone they corrected, and selects in it.
+    platform.records["C0"] = {"id": "C0", "pmid": P0, "analyses": [{"id": "c0a", "name": "food > neutral"},
+                                                                   {"id": "c0b", "name": "drug > neutral"}]}
+    person.studyset["studies"] = ["C0" if s == "V0" else s for s in person.studyset["studies"]]
+    person.annotation["notes"] = [n for n in person.annotation["notes"] if n["study"] != "V0"] + [
+        {"analysis": "c0a", "study": "C0", "note": {"food": True, "drug": False}},
+        {"analysis": "c0b", "study": "C0", "note": {"food": False, "drug": False}}]
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    studies = platform.last("PUT", "store", "studysets")["studies"]
+    assert "C0" in studies and "V0" not in studies and len(studies) == 2
+    notes = pushed_notes(platform)
+    assert notes["c0a"] == {"food": True, "drug": False} and notes["c0b"] == {"food": False, "drug": False}
+    assert not {"0", "1", "2", "9"} & set(notes)
+    standing = json.loads(compose.edits_path(finished).read_text())["edits"]
+    assert standing[f"studyset:{P0}"]["value"] == "C0" and standing[f"studyset:{P0}"]["review"] == "V0"
+    assert standing[f"studyset:{P0}"]["label"] == "another version chosen in Compose"
+    assert out["compose_edits"]["kept"]["studyset"] == 1
+    assert out["studies"] == {"linked": 0, "own_version": 1}
+    assert not feedback(finished)                          # coordinate edits are kept, not learned from
+
+    # Put back, it is the review's again.
+    person.studyset["studies"] = ["V0" if s == "C0" else s for s in person.studyset["studies"]]
+    out = compose.push(finished, api, log=lambda m: None)
+    assert out["compose_edits"]["withdrawn"]["studyset"] == 1 and "V0" in platform.last("PUT", "store", "studysets")["studies"]
+
+
+def test_the_users_own_version_edited_on_compose_is_not_replaced(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    own = json.loads(compose.link_path(finished).read_text())["own_studies"][P1]["study_id"]
+    platform.records[own]["analyses"][0]["points"][0]["coordinates"] = [10, 20, 30]   # a person fixed a peak
+    studyset = finished / "results" / "nimads" / "studyset.json"
+    exported = json.loads(studyset.read_text())
+    exported["studies"][1]["analyses"][0]["name"] = "task > rest"     # and the review would make a new version
+    studyset.write_text(json.dumps(exported))
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    assert len(platform.made("POST", "store", "studies")) == 1        # none made over the person's
+    assert own in platform.last("PUT", "store", "studysets")["studies"]
+    standing = json.loads(compose.edits_path(finished).read_text())["edits"][f"studyset:{P1}"]
+    assert standing["value"] == own and standing["label"] == "edited in Compose"
+    assert out["compose_edits"]["kept"]["studyset"] == 1
+    assert "an0-0" in pushed_notes(platform)
+
+
+def test_a_specification_changed_on_compose_is_not_overwritten(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    food = json.loads(compose.link_path(finished).read_text())["meta_analyses"]["food"]["specification_id"]
+    platform.records[food]["corrector"] = {"type": "FDRCorrector", "args": {"alpha": 0.01}}
+    summary = finished / "results" / "meta" / "food" / "summary.json"
+    summary.write_text(json.dumps(dict(json.loads(summary.read_text()), corrector="fdr")))   # refitted
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    assert not platform.made("PUT", "compose", "specifications")
+    assert out["compose_edits"]["specifications_kept"] == ["food"]
+    assert platform.records[food]["corrector"] == {"type": "FDRCorrector", "args": {"alpha": 0.01}}
+
+    # Left as the push sent it, the specification follows the review again.
+    platform.records[food]["corrector"] = {"type": "FWECorrector", "args": {"method": "montecarlo"}}
+    out = compose.push(finished, api, log=lambda m: None)
+    assert len(platform.made("PUT", "compose", "specifications")) == 1 and out["compose_edits"]["specifications_kept"] == []
+    assert platform.records[food]["corrector"]["type"] == "FDRCorrector"
+
+
+def test_a_save_on_compose_during_a_push_stops_it_before_the_project(platform, api, finished, monkeypatch, capsys):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    read = compose.read_compose
+
+    def read_then_the_browser_saves(*args, **kwargs):
+        state = read(*args, **kwargs)
+        person.move(P6, "Included")                        # saved after the push read the project
+        return state
+    monkeypatch.setattr(compose, "read_compose", read_then_the_browser_saves)
+    puts = len(platform.made("PUT", "compose", "projects"))
+
+    assert compose.main(["push", str(finished)]) == 4
+    assert "saved on Compose" in json.loads(capsys.readouterr().out)["error"]
+    assert len(platform.made("PUT", "compose", "projects")) == puts
+    assert person.where(P6)[0]["name"] == "Included"
+
+    # Pushed again, the push reads that save too, and keeps it.
+    monkeypatch.setattr(compose, "read_compose", read)
+    out = compose.push(finished, api, log=lambda m: None)
+    assert pushed_board(platform)[P6] == ("Included", None) and out["compose_edits"]["kept"]["study"] == 1
+
+
+def test_pull_records_the_fixes_and_their_feedback_and_writes_nothing_to_compose(platform, api, finished, capsys):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    person.move("10000002", "Included")                    # the judges excluded it at full text, for I2
+    person.tick("an0-0", "drug", True)
+    sent = len([c for c in platform.calls if c[0] != "GET"])
+
+    assert compose.main(["pull", str(finished)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["pulled"] and out["kept"] == {"study": 1, "studyset": 0, "analysis": 1}
+    assert out["feedback"] == {"disagree": 2, "agree": 0}
+    assert len([c for c in platform.calls if c[0] != "GET"]) == sent
+    assert set(json.loads(compose.edits_path(finished).read_text())["edits"]) == {"study:10000002", f"{P1}-0|drug"}
+
+    rows = {(r["stage"], r["pmid"]): r for r in feedback(finished)}
+    assert rows[("fulltext", "10000002")]["criteria"] == ["I2"] and rows[("selection", P1)]["target"] == "drug"
+    summary = pilot.cmd_summary(compose.ledger.Review(finished))
+    assert summary["fulltext"]["disagreements_by_criterion"]["I2"][0]["pmid"] == "10000002"
+    assert summary["selection"]["disagree"] == 1
+
+    assert compose.main(["pull", str(finished)]) == 0
+    assert json.loads(capsys.readouterr().out)["feedback"] == {"disagree": 0, "agree": 0} and len(feedback(finished)) == 2
+    # The push that follows keeps them.
+    compose.push(finished, api, log=lambda m: None)
+    assert pushed_board(platform)["10000002"] == ("Included", None) and pushed_notes(platform)["an0-0"]["drug"] is True
+
+
+def test_the_first_push_of_an_older_project_keeps_every_difference_as_not_recorded(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    compose.pushed_path(finished).unlink()                 # pushed before pushed.json existed,
+    platform.decision_edits = None                         # to a Compose that keeps no record of edits
+    person = Person(platform, finished)
+    person.move(P6, "Included")
+    person.tick("0", "food", False)
+
+    out = compose.push(finished, api, log=lambda m: None)
+
+    edits = out["compose_edits"]
+    assert edits["kept"] == {"study": 1, "studyset": 0, "analysis": 1} and edits["not_recorded"] == 2
+    assert edits["compose_keeps_a_record"] is False
+    standing = json.loads(compose.edits_path(finished).read_text())["edits"]
+    assert {k: e["recorded"] for k, e in standing.items()} == {f"study:{P6}": False, "10000000-0|food": False}
+    assert pushed_board(platform)[P6] == ("Included", None) and pushed_notes(platform)["0"]["food"] is False
+    assert "no record" in next(r for r in feedback(finished) if r["pmid"] == P6)["note"]
+    assert compose.pushed_path(finished).exists()

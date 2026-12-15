@@ -6,6 +6,7 @@
     python compose.py logout
     python compose.py status REVIEW
     python compose.py push   REVIEW [--dry-run] [--public] [--maps | --no-maps]
+    python compose.py pull   REVIEW
     python compose.py decline REVIEW
 
 What a push makes, all owned by the signed-in user (references/compose-push.md has the detail):
@@ -26,6 +27,13 @@ uploads them unless --no-maps.
 A push is resumable and repeatable. Every id it creates is written to REVIEW/compose/link.json
 at once, so a push that stopped half-way continues, and a push after an amendment updates
 the same project. Nothing is deleted on the platform.
+
+A person's fixes on Compose outlast the next push. A push first reads the project as Compose
+holds it, and every study placement, analysis selection and studyset entry a person changed
+since the last push is kept as they left it (REVIEW/compose/edits.json), as is anything the
+review did not make. `pull` does that reading alone, writes nothing to Compose, and turns the
+fixes that disagree with the judges into the review's feedback (pilot/feedback.jsonl, `via:
+compose`), from which the agent proposes criteria edits.
 
 Sign-in is Auth0's device flow: the user opens a link, signs in to Neurosynth Compose and
 approves; no password or token is typed here. Tokens are kept in the user's config folder
@@ -60,9 +68,12 @@ import ledger  # noqa: E402
 USER_AGENT = "neurosynth-synthesizer"
 LINK_SCHEMA = 1
 ORIGIN_SCHEMA = 2
-# The parts of the project a push replaces. Compose keeps them read-only until the owner
-# chooses to edit anyway, since the next push would undo the edit (provenance.managed).
+# The parts of the project a push writes (provenance.managed). A push keeps what a person
+# changed in them on Compose and says so with `keeps: "edits"`, so Compose leaves them
+# editable instead of locking them.
 MANAGED_PARTS = ["curation", "studyset", "annotation"]
+PUSHED_SCHEMA = 1
+EDITS_SCHEMA = 1
 
 # The agent running this script, from a variable its harness sets for the commands it runs.
 # NeuroStore records it as declared, never verified (neurostore ADR 0025). Claude Code's
@@ -510,12 +521,17 @@ def _criterion_tag(stage: str, key: str, text: str) -> dict:
     return _tag(f"synthesizer_{stage}_{key}", label)
 
 
+def stub_id(pmid: str) -> str:
+    """A record's curation id: stable across pushes, so Compose keeps a record's identity (and
+    the edits made to it) when the project is updated."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"synthesizer:{pmid}"))
+
+
 def _stub(record: dict, source: dict, import_id: str, exclusion: Optional[str], neurostore_id: Optional[str]) -> dict:
     pmid = str(record.get("pmid") or "")
     authors = record.get("authors") or []
     stub = {
-        # Stable across pushes, so Compose keeps a record's identity when the project is updated.
-        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"synthesizer:{pmid}")),
+        "id": stub_id(pmid),
         "title": record.get("title") or "", "authors": ", ".join(authors) if isinstance(authors, list) else str(authors),
         "keywords": "", "pmid": pmid, "pmcid": record.get("pmcid") or "", "doi": record.get("doi") or "",
         "articleYear": str(record["year"]) if record.get("year") else "", "journal": record.get("journal") or "",
@@ -853,6 +869,548 @@ def describe(plan: dict, link: dict, public: bool, maps: bool) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# A person's edits on Compose: read, kept, and learned from
+# --------------------------------------------------------------------------- #
+
+def pushed_path(review: Path) -> Path:
+    """Exactly what the last push wrote, and what the review itself decided, per item."""
+    return review / "compose" / "pushed.json"
+
+
+def edits_path(review: Path) -> Path:
+    """The edits a person made on Compose that stand, with who and when."""
+    return review / "compose" / "edits.json"
+
+
+def _load_json(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def _fingerprint(analyses) -> str:
+    """A study version's analyses and coordinates, as NeuroStore returns them or a push sends
+    them, rounded so that formatting differences do not count as edits."""
+    rows = []
+    for a in analyses or []:
+        if not isinstance(a, dict):
+            continue
+        points = []
+        for p in a.get("points") or []:
+            if not isinstance(p, dict):
+                continue
+            xyz = p.get("coordinates") or [p.get("x"), p.get("y"), p.get("z")]
+            try:
+                points.append([round(float(c), 1) for c in xyz])
+            except (TypeError, ValueError):
+                points.append([str(c) for c in xyz])
+        rows.append([str(a.get("name") or ""), sorted(points)])
+    return sha(sorted(rows))
+
+
+def _plan_content(study: dict) -> str:
+    """What resolve_studies compares to decide whether the user's own version is still current."""
+    return sha([study["name"], study["analyses"]])
+
+
+def decision_edits(api: Api, project_id: str) -> Optional[List[dict]]:
+    """Compose's record of each edit a person made to a tool's decision, oldest first, or None
+    from a Compose that keeps no such record."""
+    out, page = [], 1
+    while True:
+        got = api.call("GET", "compose", f"projects/{project_id}/decision-edits",
+                       params={"page": page, "page_size": 1000}, missing_ok=True)
+        if got is None:
+            return None if page == 1 else out
+        rows = [r for r in (got.get("results") or []) if isinstance(r, dict)] if isinstance(got, dict) else []
+        out.extend(rows)
+        total = (got.get("metadata") or {}).get("total_count") if isinstance(got, dict) else None
+        if len(rows) < 1000 or (total is not None and len(out) >= total):
+            return out
+        page += 1
+
+
+def read_compose(api: Api, link: dict, known: Dict[str, str]) -> dict:
+    """The project, studyset and annotation as they stand on the platform now. `known` maps
+    study version ids the review knows to their PMIDs; any other version is looked up."""
+    project = api.call("GET", "compose", f"projects/{link['project_id']}", missing_ok=True)
+    if project is None:
+        raise ComposeError(f"project {link['project_id']} is gone from Compose; remove compose/link.json to push "
+                           f"this review as a new project", 404)
+    curation = (project.get("provenance") or {}).get("curationMetadata") or {}
+    placements, stubs = {}, {}
+    for column in curation.get("columns") or []:
+        for stub in column.get("stubStudies") or []:
+            if isinstance(stub, dict) and stub.get("id"):
+                placements[stub["id"]] = [column.get("name"), stub.get("exclusionTag") or None]
+                stubs[stub["id"]] = stub
+    state = {"project": project, "updated_at": project.get("updated_at"), "curation": curation,
+             "placements": placements, "stubs": stubs, "studyset": None, "annotation": None, "versions": {},
+             "records": decision_edits(api, link["project_id"])}
+
+    if link.get("studyset_id"):
+        got = api.call("GET", "store", f"studysets/{link['studyset_id']}", params={"nested": "false"},
+                       missing_ok=True)
+        if got is not None:
+            by_pmid, foreign = {}, []
+            for vid in _ids(got.get("studies")):
+                pmid = known.get(vid)
+                if pmid is None:
+                    study = api.call("GET", "store", f"studies/{vid}", params={"nested": "false"}, missing_ok=True) or {}
+                    pmid = str(study.get("pmid") or "") or None
+                    state["versions"][vid] = _ids(study.get("analyses"))
+                if pmid and pmid not in by_pmid:
+                    by_pmid[pmid] = vid
+                else:
+                    foreign.append(vid)
+            state["studyset"] = {"by_pmid": by_pmid, "foreign": foreign}
+
+    if link.get("annotation_id"):
+        got = api.call("GET", "store", f"annotations/{link['annotation_id']}", missing_ok=True)
+        if got is not None:
+            notes = {}
+            for n in got.get("notes") or []:
+                if not isinstance(n, dict):
+                    continue
+                analysis, study = n.get("analysis"), n.get("study")
+                analysis = analysis.get("id") if isinstance(analysis, dict) else analysis
+                study = study.get("id") if isinstance(study, dict) else study
+                if analysis:
+                    notes[analysis] = {"study": study, "note": dict(n.get("note") or {})}
+            keys = got.get("note_keys") or {}
+            if isinstance(keys, list):
+                keys = {k: {"type": "boolean"} for k in keys}
+            state["annotation"] = {"notes": notes, "note_keys": dict(keys)}
+    return state
+
+
+def _known_versions(plan: dict, link: dict, base: dict) -> Dict[str, str]:
+    known = {s["version_id"]: s["pmid"] for s in plan["studies"] if s.get("version_id")}
+    known.update({made["study_id"]: pmid for pmid, made in (link.get("own_studies") or {}).items()})
+    for pmid, entry in (base.get("studyset") or {}).items():
+        for vid in (entry.get("value"), entry.get("review")):
+            if isinstance(vid, str):
+                known.setdefault(vid, pmid)
+    return known
+
+
+def _placements(curation: dict) -> Dict[str, list]:
+    """PMID -> [column, exclusion tag] of each record in a curation board the review built."""
+    return {stub["pmid"]: [column["name"], stub.get("exclusionTag") or None]
+            for column in curation.get("columns") or [] for stub in column.get("stubStudies") or [] if stub.get("pmid")}
+
+
+def _analysis_key(local: Optional[str], store: str, column: str) -> str:
+    """An analysis x meta-analysis: by the review's own analysis id, which survives a new study
+    version, or by NeuroStore's for an analysis the review never read."""
+    return f"{local}|{column}" if local else f"store:{store}|{column}"
+
+
+def _local_ids(plan: dict, link: dict, base: dict) -> Dict[str, Tuple[str, str]]:
+    """NeuroStore analysis id -> (the review's analysis id, PMID), for the analyses the review knows."""
+    out = {}
+    for s in plan["studies"]:
+        for a in s["analyses"]:
+            if a.get("neurostore_id") and s["mode"] == "link":
+                out[a["neurostore_id"]] = (a["local_id"], s["pmid"])
+    for pmid, made in (link.get("own_studies") or {}).items():
+        for local, store in (made.get("analyses") or {}).items():
+            out[store] = (local, pmid)
+    for entry in (base.get("analyses") or {}).values():
+        if entry.get("local") and entry.get("analysis_id"):
+            out.setdefault(entry["analysis_id"], (entry["local"], entry.get("pmid")))
+    return out
+
+
+def expected_versions(plan: dict, link: dict) -> Dict[str, str]:
+    """PMID -> the version the review would put in the studyset, before anything is made:
+    NeuroStore's, the user's own from an earlier push, or "a new version"."""
+    out = {}
+    for s in plan["studies"]:
+        made = (link.get("own_studies") or {}).get(s["pmid"])
+        if s["mode"] == "link":
+            out[s["pmid"]] = s["version_id"]
+        elif made and made.get("content") == _plan_content(s):
+            out[s["pmid"]] = made["study_id"]
+        else:
+            out[s["pmid"]] = "a new version"
+    return out
+
+
+def _record_for(records: Optional[List[dict]], kind: str, match) -> Optional[dict]:
+    """The newest of Compose's decision-edit records of this kind that `match` accepts."""
+    found = None
+    for r in records or []:
+        if r.get("kind") == kind and match(r.get("item") or {}, r.get("after")):
+            found = r
+    return found
+
+
+def _rule(key: str, cur, b: Optional[dict], new, standing: dict, make, report: dict):
+    """One decision: what the push writes, keeping and recording a person's edit.
+
+    The reference is what the review itself decided at the last push (or, with no record of
+    the last push, what it decides now). Compose holding something else means a person changed
+    it, and that stands until they set it back to the review's decision."""
+    ref = b["review"] if b is not None else new
+    s = standing.get(key)
+    if cur == ref:
+        # The review came round to a standing edit at the last push, and nobody touched it since.
+        if s is not None and s["value"] == cur and b is not None and b.get("value") == cur:
+            report["kept"] += 1
+            return cur
+        if s is not None:
+            del standing[key]
+            report["withdrawn"].append(key)
+        return new
+    if s is None or s["value"] != cur:
+        standing[key] = make(cur, ref)
+        report["new"] += 1
+    report["kept"] += 1
+    return cur
+
+
+def reconcile(review: Path, plan: dict, link: dict, state: dict, base: dict, api: Optional[Api] = None) -> dict:
+    """Every edit a person made on Compose, checked against what the last push wrote.
+
+    Updates REVIEW/compose/edits.json and returns the standing edits and what the push should
+    write in their place. Reads only: a study version the user owns is fetched when the review
+    would replace it, to see whether a person edited it."""
+    when = now()
+    standing = (_load_json(edits_path(review), {}) or {}).get("edits") or {}
+    records = state.get("records")
+    report = {kind: {"kept": 0, "new": 0, "withdrawn": []} for kind in ("study", "studyset", "analysis")}
+
+    def attribution(record: Optional[dict]) -> dict:
+        if record is None:
+            return {"recorded": False, "by": None, "at": None, "note": None, "record_id": None}
+        return {"recorded": True, "by": record.get("user_id"), "at": record.get("created_at"),
+                "note": record.get("note"), "record_id": record.get("id")}
+
+    # Studies: where each record sits on the curation board.
+    new_place = _placements(plan["curation"])
+    column_names = {c.get("id"): c.get("name") for c in state["curation"].get("columns") or []}
+    base_studies = base.get("studies")
+    pmids = set(new_place) | set(base_studies or {}) | {e["pmid"] for e in standing.values() if e["kind"] == "study"}
+    for pmid in sorted(pmids):
+        key, sid = f"study:{pmid}", stub_id(pmid)
+        cur = state["placements"].get(sid)
+
+        def make(cur_value, ref, pmid=pmid, sid=sid):
+            def match(item, after):
+                if item.get("pmid") != pmid and item.get("stub_id") != sid:
+                    return False
+                if cur_value is None:
+                    return not after
+                after = after or {}
+                column = after.get("column") or column_names.get(after.get("column_id"))
+                return column == cur_value[0] and (after.get("exclusion_tag_id") or None) == cur_value[1]
+            return dict(kind="study", pmid=pmid, value=cur_value, review=ref, first_seen=when,
+                        **attribution(_record_for(records, "study", match)))
+        b = (base_studies or {}).get(pmid) if base_studies is not None else None
+        _rule(key, cur, b, new_place.get(pmid), standing, make, report["study"])
+
+    # The studyset: which version of each study it holds.
+    studyset = state.get("studyset")
+    expected = expected_versions(plan, link)
+    if studyset is not None:
+        base_set = base.get("studyset")
+        pmids = set(expected) | set(base_set or {}) | set(studyset["by_pmid"]) | \
+            {e["pmid"] for e in standing.values() if e["kind"] == "studyset"}
+        for pmid in sorted(pmids):
+            key, cur = f"studyset:{pmid}", studyset["by_pmid"].get(pmid)
+            b = (base_set or {}).get(pmid) if base_set is not None else None
+            made = (link.get("own_studies") or {}).get(pmid) or {}
+            plan_version = next((s.get("version_id") for s in plan["studies"] if s["pmid"] == pmid), None)
+            if b is None and cur and cur in {made.get("study_id"), plan_version}:
+                b = {"review": cur, "value": cur}   # a version the review made or read, not a person's
+            if cur and b is not None and cur == b.get("review") and expected.get(pmid) == "a new version" \
+                    and cur == made.get("study_id") and made.get("fingerprint") and api is not None:
+                # The review would replace the user's own version: keep it if a person edited it.
+                live = api.call("GET", "store", f"studies/{cur}", params={"nested": "true"}, missing_ok=True) or {}
+                if _fingerprint(live.get("analyses")) != made["fingerprint"]:
+                    state["versions"][cur] = _ids(live.get("analyses"))
+                    if (standing.get(key) or {}).get("value") != cur:
+                        standing[key] = dict(kind="studyset", pmid=pmid, value=cur, review="a new version",
+                                             first_seen=when, label="edited in Compose", **attribution(None))
+                        report["studyset"]["new"] += 1
+                    report["studyset"]["kept"] += 1
+                    continue
+
+            def make(cur_value, ref, pmid=pmid):
+                label = "removed in Compose" if cur_value is None else "added in Compose" if ref is None \
+                    else "another version chosen in Compose"
+                return dict(kind="studyset", pmid=pmid, value=cur_value, review=ref, first_seen=when, label=label,
+                            **attribution(None))
+            _rule(key, cur, b, expected.get(pmid), standing, make, report["studyset"])
+
+    # Analyses: whether each is in each meta-analysis.
+    annotation = state.get("annotation")
+    names = [m["name"] for m in plan["meta_analyses"]]
+    if annotation is not None:
+        locals_ = _local_ids(plan, link, base)
+        base_an = base.get("analyses")
+        items = {}                                  # key -> (store id, local id, pmid, column)
+        for key, entry in (base_an or {}).items():
+            items[key] = (entry["analysis_id"], entry.get("local"), entry.get("pmid"), entry["column"])
+        for key, e in standing.items():
+            if e["kind"] == "analysis":
+                items.setdefault(key, (e["analysis_id"], e.get("local"), e.get("pmid"), e["column"]))
+        if base_an is None:
+            # No record of the last push: every analysis the review knows that Compose annotates.
+            for store, row in annotation["notes"].items():
+                if store in locals_:
+                    local, pmid = locals_[store]
+                    for n in names:
+                        items.setdefault(_analysis_key(local, store, n), (store, local, pmid, n))
+        # A new study version renames the review's analyses: find the current one by its local id.
+        now_of = {lo: s for s, (lo, _) in locals_.items() if s in annotation["notes"]}
+        for key in sorted(items):
+            store, local, pmid, column = items[key]
+            if local:
+                store = now_of.get(local, store)
+            row = annotation["notes"].get(store)
+            if row is None or not isinstance(row["note"].get(column), bool):
+                continue                            # not annotated now: the study left the studyset
+            cur = row["note"][column]
+            new = bool((plan["notes"].get(local) or {}).get(column)) if local else False
+
+            def make(cur_value, ref, store=store, local=local, pmid=pmid, column=column):
+                def match(item, after):
+                    return item.get("analysis_id") == store and item.get("column") == column and \
+                        (after or {}).get("included") == cur_value
+                return dict(kind="analysis", pmid=pmid, local=local, analysis_id=store, column=column,
+                            value=cur_value, review=ref, first_seen=when,
+                            **attribution(_record_for(records, "analysis", match)))
+            b = (base_an or {}).get(key) if base_an is not None else None
+            _rule(key, cur, b, new, standing, make, report["analysis"])
+
+    write_json(edits_path(review), {"schema": EDITS_SCHEMA, "updated_at": when, "edits": standing})
+    ours = {stub_id(p) for p in pmids_all(plan, base)}
+    left_alone = {
+        "stubs_not_the_reviews": sum(1 for sid in state["placements"] if sid not in ours),
+        "annotation_columns_not_the_reviews": sorted(set((annotation or {}).get("note_keys") or {}) - set(names)),
+        "studies_without_pmid": len((studyset or {}).get("foreign") or []),
+    }
+    return {"standing": standing, "report": report, "left_alone": left_alone,
+            "not_recorded": sum(1 for e in standing.values() if e["kind"] != "studyset" and not e["recorded"]),
+            "records": records is not None}
+
+
+def pmids_all(plan: dict, base: dict) -> set:
+    """Every PMID whose curation record is the review's: on its board now, or at the last push."""
+    return set(_placements(plan["curation"])) | set(base.get("studies") or {})
+
+
+def overlay_curation(new: dict, standing: dict, state: dict, ours: set) -> dict:
+    """The review's new board with each standing study edit laid over it, and everything on the
+    board the review did not make (records, tags, imports, sources) left as it is."""
+    board = json.loads(json.dumps(new))
+    columns = {c["name"]: c for c in board["columns"]}
+    current = state["curation"]
+    by_id = {stub["id"]: stub for c in board["columns"] for stub in c["stubStudies"]}
+
+    for e in standing.values():
+        if e["kind"] != "study":
+            continue
+        sid = stub_id(e["pmid"])
+        stub = by_id.get(sid) or state["stubs"].get(sid)
+        for c in board["columns"]:
+            c["stubStudies"] = [s for s in c["stubStudies"] if s["id"] != sid]
+        if e["value"] is None or stub is None:
+            continue
+        name, tag = e["value"]
+        if name not in columns:
+            theirs = next((c for c in current.get("columns") or [] if c.get("name") == name), {})
+            columns[name] = {"id": theirs.get("id") or str(uuid.uuid5(uuid.NAMESPACE_URL, f"synthesizer-column:{name}")),
+                             "name": name, "stubStudies": []}
+            board["columns"].append(columns[name])
+        columns[name]["stubStudies"].append(dict(stub, exclusionTag=tag))
+
+    # Info tags a person put on the review's records stay on them.
+    for c in board["columns"]:
+        for stub in c["stubStudies"]:
+            mine = state["stubs"].get(stub["id"])
+            if mine and mine.get("tags"):
+                stub["tags"] = mine["tags"]
+
+    # Records a person added stay in their column.
+    for c in current.get("columns") or []:
+        theirs = [s for s in c.get("stubStudies") or [] if isinstance(s, dict) and s.get("id") not in ours]
+        if not theirs:
+            continue
+        name = c.get("name")
+        if name not in columns:
+            columns[name] = {"id": c.get("id"), "name": name, "stubStudies": []}
+            board["columns"].append(columns[name])
+        columns[name]["stubStudies"].extend(theirs)
+
+    def merge(mine: list, theirs) -> list:
+        have = {t.get("id") for t in mine}
+        return mine + [t for t in theirs or [] if isinstance(t, dict) and t.get("id") not in have]
+
+    prisma, theirs = board["prismaConfig"], current.get("prismaConfig") or {}
+    for phase in ("identification", "screening", "eligibility"):
+        prisma[phase]["exclusionTags"] = merge(prisma[phase]["exclusionTags"],
+                                               (theirs.get(phase) or {}).get("exclusionTags"))
+    for field in ("infoTags", "exclusionTags", "identificationSources", "imports"):
+        board[field] = merge(board[field], current.get(field))
+    return board
+
+
+def _stage_outcome(place: Optional[list], stage: str) -> Optional[str]:
+    """What a placement on the board says about a screening stage: include, exclude, or nothing."""
+    if not place or place[0] not in PRISMA_COLUMNS:
+        return None
+    at, column = PRISMA_COLUMNS.index(place[0]), {"abstract": 1, "fulltext": 2}[stage]
+    if at > column:
+        return "include"
+    if at == column and place[1]:
+        return "exclude"
+    return None
+
+
+def _criterion(tag: Optional[str], stage: str, rec: dict) -> List[str]:
+    prefix = f"synthesizer_{stage}_"
+    key = tag[len(prefix):] if tag and tag.startswith(prefix) else None
+    return [key] if key and key in (rec.get("criteria") or {}) else []
+
+
+def learn(review: Path, plan: dict, kept: dict, labels: Dict[str, str]) -> dict:
+    """Turn the standing edits that disagree with the judges into the review's feedback, once per
+    decision, value and criteria; an edit a person withdrew becomes an agreement."""
+    import pilot  # beside ledger, in cbma-review/scripts
+
+    rv = ledger.Review(review)
+    path = pilot.feedback_path(rv)
+    existing = ledger.read_jsonl(path)
+    done = {((r.get("compose") or {}).get("key"), r["stage"], json.dumps((r.get("compose") or {}).get("value")),
+             r["criteria_hash"], r["verdict"]) for r in existing if r.get("via") == "compose"}
+    latest = {}
+    for r in existing:
+        latest[(r["stage"], r["pmid"], r.get("analysis_id"), r.get("target"))] = r
+    new_place = _placements(plan["curation"])
+    rows, valid = [], {}
+
+    def decisions(stage: str) -> dict:
+        if stage not in valid:
+            valid[stage] = rv.valid_decisions(stage)
+        return valid[stage]
+
+    def describe_place(place) -> str:
+        if not place:
+            return "removed"
+        return place[0] + (f" ({labels.get(place[1], place[1])})" if place[1] else "")
+
+    def add(make_row, key: str, e: dict) -> None:
+        try:
+            row = make_row()
+        except ledger.LedgerError:
+            return                                  # a decision the feedback cannot name; the edit still stands
+        row["compose"] = {"key": key, "kind": e["kind"], "value": e["value"], "recorded": e["recorded"],
+                          "by": e.get("by"), "at": e.get("at")}
+        mark = (key, row["stage"], json.dumps(e["value"]), row["criteria_hash"], row["verdict"])
+        if mark not in done:
+            done.add(mark)
+            rows.append(row)
+
+    for key, e in sorted(kept["standing"].items()):
+        when = f" on {e['at'][:10]}" if e.get("at") else ""
+        extra = (f" Their note: {e['note']}" if e.get("note") else "") + \
+            ("" if e["recorded"] else " (Compose has no record of who made this edit or when.)")
+        if e["kind"] == "study":
+            review_place = new_place.get(e["pmid"])
+            if e["value"] == review_place:
+                continue
+            note = f"Changed in Compose{when}: {describe_place(review_place)} -> {describe_place(e['value'])}.{extra}"
+            for stage in ("abstract", "fulltext"):
+                rec = decisions(stage).get((e["pmid"],))
+                outcome = _stage_outcome(e["value"], stage)
+                if rec is None or outcome is None:
+                    continue
+                judged = "exclude" if rec["decision"] == "exclude" else "include" if stage == "abstract" or \
+                    rec["decision"] == "include" else None
+                if judged is None or judged == outcome:
+                    continue
+                tag = (e["value"] or [None, None])[1] if outcome == "exclude" else (review_place or [None, None])[1]
+                add(lambda: pilot.verdict_row(rec, stage, e["pmid"], "disagree", _criterion(tag, stage, rec), note,
+                                              via="compose"), key, e)
+        elif e["kind"] == "analysis" and e.get("local"):
+            rec = decisions("selection").get((e["pmid"], e["local"], e["column"]))
+            if rec is None or bool(rec.get("include")) == e["value"]:
+                continue
+            note = (f"{'Ticked' if e['value'] else 'Unticked'} for {e['column']} in Compose{when}.{extra}")
+            add(lambda: pilot.verdict_row(rec, "selection", e["pmid"], "disagree", [], note, analysis=e["local"],
+                                          target=e["column"], via="compose"), key, e)
+
+    # A person who set a decision back to the judges' agrees with it now.
+    for kind in ("study", "analysis"):
+        for key in kept["report"][kind]["withdrawn"]:
+            for k, r in list(latest.items()):
+                c = r.get("compose") or {}
+                if r.get("via") != "compose" or c.get("key") != key or r["verdict"] != "disagree" \
+                        or r["criteria_hash"] not in rv.accepted_criteria_hashes(r["stage"]):
+                    continue
+                stage, pmid, analysis, target = k
+                key_ = (pmid,) if stage != "selection" else (pmid, analysis, target)
+                rec = decisions(stage).get(key_)
+                if rec is None:
+                    continue
+                add(lambda: pilot.verdict_row(rec, stage, pmid, "agree", [], "Set back to the judges' decision in Compose.",
+                                              analysis=analysis, target=target, via="compose"),
+                    key, {"kind": kind, "value": None, "recorded": False})
+
+    if rows:
+        ledger.append_jsonl(path, rows)
+    return {"disagree": sum(r["verdict"] == "disagree" for r in rows), "agree": sum(r["verdict"] == "agree" for r in rows)}
+
+
+def _tag_labels(*curations: dict) -> Dict[str, str]:
+    labels = {}
+    for cur in curations:
+        tags = list(cur.get("infoTags") or []) + list(cur.get("exclusionTags") or [])
+        for phase in (cur.get("prismaConfig") or {}).values():
+            if isinstance(phase, dict):
+                tags += phase.get("exclusionTags") or []
+        labels.update({t["id"]: t.get("label") or t["id"] for t in tags if isinstance(t, dict) and t.get("id")})
+    return labels
+
+
+def summarize_edits(kept: dict, learned: dict) -> dict:
+    """What a pull or push says about the edits made on Compose."""
+    return {
+        "kept": {k: v["kept"] for k, v in kept["report"].items()},
+        "new_since_last_push": {k: v["new"] for k, v in kept["report"].items()},
+        "withdrawn": {k: len(v["withdrawn"]) for k, v in kept["report"].items()},
+        "not_recorded": kept["not_recorded"],
+        "compose_keeps_a_record": kept["records"],
+        "left_alone": kept["left_alone"],
+        "feedback": learned,
+    }
+
+
+def cmd_pull(review: Path, api: Api) -> dict:
+    """Read the edits made on Compose since the last push, record them, and learn from them.
+    Writes nothing to Compose."""
+    review = review.resolve()
+    link = load_link(review)
+    refuse_copied_link(review, link)
+    if not link.get("project_id"):
+        raise NotReady("this review has not been pushed to Compose yet, so there is nothing to pull")
+    if link.get("environment") not in (None, api.env["name"]):
+        raise NotReady(f"this review is linked to a project on {link['environment']}, and you are signed in to "
+                       f"{api.env['name']}")
+    plan = build_plan(review)
+    base = _load_json(pushed_path(review), {})
+    state = read_compose(api, link, _known_versions(plan, link, base))
+    kept = reconcile(review, plan, link, state, base, api)
+    learned = learn(review, plan, kept, _tag_labels(state["curation"], plan["curation"]))
+    return dict(summarize_edits(kept, learned), pulled=True, project_id=link["project_id"],
+                edits=str(edits_path(review)))
+
+
+# --------------------------------------------------------------------------- #
 # The push
 # --------------------------------------------------------------------------- #
 
@@ -860,15 +1418,19 @@ def _ids(items) -> List[str]:
     return [x["id"] if isinstance(x, dict) else x for x in items or []]
 
 
-def resolve_studies(api: Api, plan: dict, link: dict, save) -> List[dict]:
+def resolve_studies(api: Api, plan: dict, link: dict, save, skip: Iterable[str] = ()) -> List[dict]:
     """Each study's NeuroStore id, and each local analysis's: linked, or the user's own version.
+    Studies in `skip` are left out: a person chose their version on Compose.
 
     Returns, per study, {pmid, study_id, analyses: {local_id: store_id}, all_analyses: [store ids]}.
     """
     out = []
+    skip = set(skip)
     own_link = link.setdefault("own_studies", {})
     for study in plan["studies"]:
         pmid, mode = study["pmid"], study["mode"]
+        if pmid in skip:
+            continue
         if mode == "link":
             live = api.call("GET", "store", f"studies/{study['version_id']}", params={"nested": "false"}, missing_ok=True)
             live_ids = set(_ids((live or {}).get("analyses")))
@@ -881,7 +1443,7 @@ def resolve_studies(api: Api, plan: dict, link: dict, save) -> List[dict]:
             # NeuroStore's version has changed since the review read it. The maps were fitted on
             # what the review read, so that is what the user's own version holds.
             study = dict(study, reason="NeuroStore's version of this study changed after the review read it")
-        content = sha([study["name"], study["analyses"]])
+        content = _plan_content(study)
         made = own_link.get(pmid)
         if made and made.get("content") == content and \
                 api.call("GET", "store", f"studies/{made['study_id']}", params={"nested": "false"}, missing_ok=True):
@@ -902,11 +1464,22 @@ def resolve_studies(api: Api, plan: dict, link: dict, save) -> List[dict]:
                 raise ComposeError(f"NeuroStore returned {len(returned)} analyses for study {pmid}, "
                                    f"not the {len(study['analyses'])} sent")
             ids = {a["local_id"]: r["id"] for a, r in zip(study["analyses"], returned)}
-            own_link[pmid] = {"study_id": created["id"], "content": content, "analyses": ids, "reason": study["reason"]}
+            # The fingerprint tells a later push whether a person edited this version on Compose.
+            own_link[pmid] = {"study_id": created["id"], "content": content, "analyses": ids, "reason": study["reason"],
+                              "fingerprint": _fingerprint(body["analyses"])}
             save()
         out.append({"pmid": pmid, "study_id": own_link[pmid]["study_id"], "mode": "own", "analyses": ids,
                     "all_analyses": sorted(ids.values())})
     return out
+
+
+def _spec_core(spec: dict) -> dict:
+    """What a person changes in a specification on Compose: the estimator, corrector and filter."""
+    def part(value):
+        value = value or {}
+        return {"type": value.get("type"), "args": value.get("args") or {}}
+    return {"estimator": part(spec.get("estimator")), "corrector": part(spec.get("corrector")),
+            "filter": spec.get("filter")}
 
 
 def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[bool] = None,
@@ -934,9 +1507,37 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     push_id = str(uuid.uuid4())
     api.declared = declared_headers(plan["origin"], push_id)
 
+    # What Compose holds now, so that a person's edits there are kept, not replaced.
+    base = _load_json(pushed_path(review), {})
+    pushed = {"schema": PUSHED_SCHEMA, "push_id": push_id, "started_at": now()}
+    state, kept = None, None
+    if link.get("project_id"):
+        log("compose: reading the project as it stands, to keep the edits made there")
+        state = read_compose(api, link, _known_versions(plan, link, base))
+        kept = reconcile(review, plan, link, state, base, api)
+    standing = kept["standing"] if kept else {}
+
+    def save_base() -> None:
+        write_json(pushed_path(review), dict(base, **pushed))
+
+    # The studyset: the review's versions, except where a person chose another (or none).
+    chosen = {e["pmid"]: e["value"] for e in standing.values() if e["kind"] == "studyset"}
     log(f"studies: checking {len(plan['studies'])} against NeuroStore")
-    resolved = resolve_studies(api, plan, link, save)
-    study_ids = [s["study_id"] for s in resolved]
+    resolved = resolve_studies(api, plan, link, save, skip=chosen)
+    expected = expected_versions(plan, link)
+    review_version = dict(expected, **{s["pmid"]: s["study_id"] for s in resolved})
+    own, theirs = link.get("own_studies") or {}, []
+    for pmid, vid in sorted(chosen.items()):
+        made = own.get(pmid) or {}
+        if vid and vid == made.get("study_id"):
+            # The user's own version from an earlier push, edited on Compose: the review's selections still apply.
+            listed = (state or {}).get("versions", {}).get(vid) or sorted((made.get("analyses") or {}).values())
+            resolved.append({"pmid": pmid, "study_id": vid, "mode": "own", "analyses": made.get("analyses") or {},
+                             "all_analyses": sorted(set(listed)), "edited": True})
+        elif vid:
+            theirs.append(vid)
+    foreign = list(((state or {}).get("studyset") or {}).get("foreign") or [])
+    study_ids = list(dict.fromkeys([s["study_id"] for s in resolved] + theirs + foreign))
 
     body = {"name": plan["name"], "description": plan["description"], "studies": study_ids}
     if link.get("studyset_id"):
@@ -944,6 +1545,10 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     else:
         link["studyset_id"] = api.call("POST", "store", "studysets/", body)["id"]
         save()
+    pushed["studyset"] = {pmid: {"value": chosen[pmid] if pmid in chosen else review_version.get(pmid),
+                                 "review": review_version.get(pmid)}
+                          for pmid in sorted(set(review_version) | set(chosen))}
+    save_base()
     log(f"studyset {link['studyset_id']}: {len(study_ids)} studies")
 
     names = [m["name"] for m in plan["meta_analyses"]]
@@ -954,27 +1559,64 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
             "description": "Which analyses each meta-analysis includes, as selected in a Synthesizer review"})["id"]
         save()
     # Every analysis of every study gets a note, as NeuroStore requires; the ones the review
-    # did not select, or never read, are false in every column.
-    rows = []
+    # did not select, or never read, are false in every column. A person's ticks stand, and
+    # columns and studies a person added keep what they hold.
+    annotation = (state or {}).get("annotation") or {"notes": {}, "note_keys": {}}
+    extra = {k: v for k, v in annotation["note_keys"].items() if k not in note_keys}
+
+    def kept_value(current: dict, k: str):
+        spec = extra.get(k)
+        return current[k] if k in current else (spec.get("default") if isinstance(spec, dict) else None)
+
+    rows, analyses_base = [], {}
     for s in resolved:
-        chosen = {store_id: plan["notes"].get(local_id) or {} for local_id, store_id in s["analyses"].items()}
+        local_of = {store: local for local, store in s["analyses"].items()}
         for analysis_id in s["all_analyses"]:
-            rows.append({"analysis": analysis_id, "study": s["study_id"],
-                         "note": {n: bool((chosen.get(analysis_id) or {}).get(n)) for n in names}})
-    api.call("PUT", "store", f"annotations/{link['annotation_id']}", {"note_keys": note_keys, "notes": rows})
+            local = local_of.get(analysis_id)
+            current = (annotation["notes"].get(analysis_id) or {}).get("note") or {}
+            note = {}
+            for n in names:
+                if s.get("edited") and local is None:
+                    note[n] = bool(current.get(n, False))   # an analysis a person added to the version
+                    continue
+                key = _analysis_key(local, analysis_id, n)
+                review_value = bool((plan["notes"].get(local) or {}).get(n)) if local else False
+                note[n] = standing[key]["value"] if key in standing else review_value
+                analyses_base[key] = {"analysis_id": analysis_id, "local": local, "pmid": s["pmid"],
+                                      "study_id": s["study_id"], "column": n, "value": note[n], "review": review_value}
+            note.update({k: kept_value(current, k) for k in extra})
+            rows.append({"analysis": analysis_id, "study": s["study_id"], "note": note})
+    for vid in theirs + foreign:
+        listed = [a for a, r in annotation["notes"].items() if r.get("study") == vid] or \
+            (state or {}).get("versions", {}).get(vid) or []
+        for analysis_id in listed:
+            current = (annotation["notes"].get(analysis_id) or {}).get("note") or {}
+            note = {n: bool(current.get(n, False)) for n in names}
+            note.update({k: kept_value(current, k) for k in extra})
+            rows.append({"analysis": analysis_id, "study": vid, "note": note})
+    api.call("PUT", "store", f"annotations/{link['annotation_id']}", {"note_keys": dict(note_keys, **extra), "notes": rows})
+    pushed.update(analyses=analyses_base, columns=names)
+    save_base()
     log(f"annotation {link['annotation_id']}: {len(rows)} analyses, columns {', '.join(names)}")
+
+    # The curation board: the review's, with a person's moves laid over it.
+    review_place = _placements(plan["curation"])
+    curation = plan["curation"]
+    if state is not None:
+        curation = overlay_curation(curation, standing, state, {stub_id(p) for p in pmids_all(plan, base)})
+    moved = {e["pmid"]: e["value"] for e in standing.values() if e["kind"] == "study"}
 
     store_ids = {local: store for st in resolved for local, store in st["analyses"].items()}
     origin = dict(plan["origin"], pushed_at=now(), maps="uploaded" if maps else "held",
                   agent=api.declared.get("Neurostore-Agent"))
     provenance = {
-        "type": "CBMA", "curationMetadata": plan["curation"],
+        "type": "CBMA", "curationMetadata": curation,
         "extractionMetadata": {"studysetId": link["studyset_id"], "annotationId": link["annotation_id"],
                                "studyStatusList": [{"id": i, "status": "completed"} for i in study_ids]},
         "metaAnalysisMetadata": {"canEditMetaAnalyses": True},
         "origin": origin,
-        # The next push replaces these, so Compose keeps them read-only until the owner unlocks them.
-        "managed": {"by": "synthesizer", "parts": MANAGED_PARTS},
+        # A push writes these parts and keeps a person's edits to them, so Compose leaves them editable.
+        "managed": {"by": "synthesizer", "parts": MANAGED_PARTS, "keeps": "edits"},
         # Read by Compose's Review tab; Compose keeps provenance keys it does not know.
         "synthesizerReview": dict(plan["review_document"], selections=[
             dict(sel, analysis_id=store_ids.get(sel.get("local_analysis_id")))
@@ -987,6 +1629,14 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
         # first push; only an explicit --public changes visibility here.
         if public != link.get("public"):
             project["public"] = public
+        if state is not None:
+            # A save on Compose since the push read the project would be replaced unread.
+            fresh = api.call("GET", "compose", f"projects/{link['project_id']}", params={"include_provenance": "false"})
+            if (fresh or {}).get("updated_at") != state["updated_at"]:
+                raise ComposeError(f"the project was saved on Compose at {(fresh or {}).get('updated_at')}, while this "
+                                   f"push was running and after it read the edits made there. The studyset and "
+                                   f"annotation were updated; the project was not. Push again: it reads that save too.",
+                                   409)
         api.call("PUT", "compose", f"projects/{link['project_id']}", project)
     else:
         project.update(name=plan["name"], description=plan["description"], type="CBMA", public=public,
@@ -994,20 +1644,34 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
         link["project_id"] = api.call("POST", "compose", "projects", project)["id"]
     link.update(public=public, url=f"{env['web']}/projects/{link['project_id']}/meta-analyses")
     save()
+    pushed.update(pushed_at=now(), studies={pmid: {"value": moved[pmid] if pmid in moved else review_place.get(pmid),
+                                                   "review": review_place.get(pmid)}
+                                            for pmid in sorted(set(review_place) | set(moved))})
+    save_base()
     log(f"project {link['project_id']} ({'public' if public else 'private'})")
 
     metas = link.setdefault("meta_analyses", {})
+    specs_kept = []
     for m in plan["meta_analyses"]:
         entry = metas.setdefault(m["name"], {})
         spec = {"type": "CBMA", "estimator": m["estimator"], "corrector": m["corrector"], "filter": m["name"],
                 "conditions": [True], "weights": [1]}
         if not entry.get("specification_id"):
             entry["specification_id"] = api.call("POST", "compose", "specifications", spec)["id"]
-            entry["specification"] = sha(spec)
+            entry.update(specification=sha(spec), sent=spec)
             save()
         elif entry.get("specification") != sha(spec):
-            api.call("PUT", "compose", f"specifications/{entry['specification_id']}", spec)
-            entry["specification"] = sha(spec)
+            live = api.call("GET", "compose", f"specifications/{entry['specification_id']}", missing_ok=True) \
+                if state is not None and entry.get("sent") else None
+            if live is not None and _spec_core(live) != _spec_core(entry["sent"]):
+                specs_kept.append(m["name"])            # a person changed it on Compose: theirs stands
+                log(f"meta-analysis {m['name']}: its specification was changed on Compose, so it is kept")
+            else:
+                api.call("PUT", "compose", f"specifications/{entry['specification_id']}", spec)
+                entry.update(specification=sha(spec), sent=spec)
+                save()
+        elif not entry.get("sent"):
+            entry["sent"] = spec                        # what an earlier push sent, kept from now on
             save()
         if not entry.get("meta_analysis_id"):
             # As Compose's own frontend does: the snapshot rows first, then the meta-analysis.
@@ -1046,6 +1710,10 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
             save()
             log(f"  maps: {len(m['files']['maps'])} uploaded")
 
+    edits = None
+    if kept is not None:
+        learned = learn(review, plan, kept, _tag_labels(state["curation"], plan["curation"]))
+        edits = dict(summarize_edits(kept, learned), specifications_kept=specs_kept)
     gone = sorted(set(metas) - set(names))
     link.setdefault("pushes", []).append({"at": now(), "push_id": push_id,
                                           "protocol_version": origin["protocol"]["version"],
@@ -1057,7 +1725,8 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
                         "own_version": sum(s["mode"] == "own" for s in resolved)},
             "meta_analyses": {n: metas[n]["meta_analysis_id"] for n in names},
             "maps": "uploaded" if maps else "held",
-            "no_longer_in_the_protocol": gone, "writes": api.n_writes}
+            "no_longer_in_the_protocol": gone, "writes": api.n_writes,
+            "compose_edits": edits}
 
 
 # --------------------------------------------------------------------------- #
@@ -1068,7 +1737,8 @@ def cmd_status(review: Path, tokens: Tokens) -> dict:
     link = load_link(review)
     out = {"signed_in": tokens.identity()["signed_in"], "environment": tokens.env["name"],
            "declined": bool(link.get("declined")), "pushed": bool(link.get("project_id")), "url": link.get("url"),
-           "last_push": (link.get("pushes") or [None])[-1]}
+           "last_push": (link.get("pushes") or [None])[-1],
+           "compose_edits_kept": len((_load_json(edits_path(review.resolve()), {}) or {}).get("edits") or {})}
     try:
         refuse_copied_link(review.resolve(), link)
         plan = build_plan(review)
@@ -1090,7 +1760,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     p.add_argument("--no-browser", action="store_true")
     sub.add_parser("whoami")
     sub.add_parser("logout")
-    for name in ("status", "push", "decline"):
+    for name in ("status", "push", "pull", "decline"):
         p = sub.add_parser(name)
         p.add_argument("review_dir", type=Path)
         if name == "push":
@@ -1128,6 +1798,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             show({"signed_out": tokens.logout()})
         elif args.cmd == "status":
             show(cmd_status(args.review_dir, tokens))
+        elif args.cmd == "pull":
+            show(cmd_pull(args.review_dir, Api(env, tokens)))
         elif args.cmd == "decline":
             link = load_link(args.review_dir.resolve())
             link.update(schema=LINK_SCHEMA, declined=True, declined_at=now())
@@ -1153,7 +1825,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         return 2
     except ComposeError as exc:
         show({"error": str(exc), "status": exc.status,
-              "resume": "run the same push again: it continues from the last record it made"})
+              "resume": "run the same command again: a push continues from the last record it made"})
         return 4
 
 

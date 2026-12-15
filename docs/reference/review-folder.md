@@ -30,7 +30,7 @@ REVIEW/
   decisions/<stage>.jsonl     accepted decisions (append-only, written by ledger.py)
   analyses/<pmid>.json        accepted analyses and verified coordinates
   pilot/
-    feedback.jsonl            your agree/disagree verdicts from the review page or pilot.py
+    feedback.jsonl            your agree/disagree verdicts from the review page, pilot.py or your fixes on Compose
     criterion_notes.jsonl     notes you left on individual criteria
     parse_flags.jsonl         studies you flagged as misparsed
     findings.md               readable summary generated when clicking Finish review
@@ -43,6 +43,8 @@ REVIEW/
     parse_report.{json,md}    side-by-side NeuroStore parse report (optional)
   compose/
     link.json                 the Neurosynth Compose project this review was pushed to (optional)
+    pushed.json               what the last push wrote, and the review's own decision for each item
+    edits.json                the fixes made on Compose that stand, with who and when
 ```
 
 ## What you may touch

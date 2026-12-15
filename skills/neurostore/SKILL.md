@@ -260,6 +260,7 @@ PYTHON SKILLS/neurostore/scripts/compose.py login --start            # prints th
 PYTHON SKILLS/neurostore/scripts/compose.py login --finish           # waits for the user's approval
 PYTHON SKILLS/neurostore/scripts/compose.py push REVIEW --dry-run    # what would be sent; sends nothing
 PYTHON SKILLS/neurostore/scripts/compose.py push REVIEW
+PYTHON SKILLS/neurostore/scripts/compose.py pull REVIEW              # reads the fixes made on Compose; sends nothing
 ```
 
 **When.** After the maps are fitted and the results page is shown (`cbma-nimare`). It is
@@ -283,7 +284,9 @@ true`): offer it without being asked. For other reviews, push when the user asks
    can open it on Compose while it is private. A user with several Google accounts may
    have approved with another one; `logout` and sign in again if so.
 4. **`push REVIEW`.** Give the user `url`. Report `studies.own_version` if it is above
-   zero and `no_longer_in_the_protocol` if it is not empty.
+   zero and `no_longer_in_the_protocol` if it is not empty. If `compose_edits` kept any
+   edits or specifications, say how many, of what kind, and that they stand over the
+   review's decisions.
 
 **Maps and visibility are the user's decision.**
 - The project is private and the maps are held back unless the user says otherwise.
@@ -293,12 +296,21 @@ true`): offer it without being asked. For other reviews, push when the user asks
   asks for a public project in so many words.
 
 **Failures.** Exit 4 is the platform refusing or failing: show `error`, then run the same
-push again, which continues from the last record it made. Exit 3 is a sign-in that
+push again, which continues from the last record it made. An `error` saying the project
+was saved on Compose during the push means the browser saved meanwhile: push again. Exit 3 is a sign-in that
 expired: sign in again. Don't delete `REVIEW/compose/link.json` to "start clean": the
 next push would make a second project.
 
 **After an amendment,** export and fit the maps again, then push: the same project is
 updated.
+
+**Fixes made on Compose.** A person can move a record, tick or untick an analysis, or
+swap a study's version on Compose. Every push keeps those fixes (`references/compose-push.md`,
+"A person's fixes on Compose"), and the ones that disagree with the judges become
+verdicts in `REVIEW/pilot/feedback.jsonl` (`via: compose`). When the user wants the
+criteria tuned from what they fixed on Compose, run `pull REVIEW`, then `pilot.py summary
+REVIEW`, and propose criteria edits from the disagreements as after a pilot
+(cbma-review, steps 4 and 5).
 
 **Another deployment.** `--env staging` (before the subcommand) or
 `SYNTHESIZER_COMPOSE_ENV=staging` targets the staging platform; it has its own sign-in.

@@ -105,9 +105,11 @@ judges' model is written without any gateway route in front of it. `agent` is th
 that ran the push (below), or null.
 
 The project's provenance also carries
-`"managed": {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"]}`.
-The next push replaces those parts, so Compose keeps them read-only until the owner
-chooses to edit anyway.
+`"managed": {"by": "synthesizer", "parts": ["curation", "studyset", "annotation"], "keeps": "edits"}`.
+A push writes those parts and keeps what a person changed in them (see "A person's fixes
+on Compose"). So Compose leaves them editable: instead of a lock, it shows a notice that
+Synthesizer made them, that edits are kept on its next push, and that Synthesizer can
+learn from them.
 
 ## Review tab
 
@@ -117,6 +119,81 @@ Screening decisions are keyed by stage and PMID. Each analysis selection carries
 the meta-analysis, the analysis's name, the review's own id for it (`local_analysis_id`) and
 NeuroStore's (`analysis_id`), which is how the annotation and Compose know it. These keys
 are what a person's review of a decision on Compose would attach to.
+
+## A person's fixes on Compose
+
+The review is where the criteria are tuned; Compose is where a person fixes a single
+study or analysis after a push. A push keeps those fixes.
+
+Compose records each edit a person makes to one of these decisions, as it is made: who,
+when, from what and to what (`GET /projects/{id}/decision-edits`). Before it writes
+anything, a push reads the project, studyset and annotation as Compose holds them, and
+those records. It compares what Compose holds with what the last push wrote,
+`REVIEW/compose/pushed.json`, which also keeps the review's own decision for each item.
+What Compose holds is the truth for values; the records only say who changed it and
+when.
+
+| Compose now, compared with the last push | The push writes | In `REVIEW/compose/edits.json` |
+|---|---|---|
+| Unchanged | the review's new decision, or the standing edit | — |
+| Set back to the review's decision at the last push | the review's new decision | the edit is withdrawn |
+| Changed to anything else | what Compose holds | a standing edit, with who and when from Compose's record, or `recorded: false` if none matches |
+| Not something the review made | left as it is | — |
+
+**The decisions it keeps:**
+- **A record's place on the curation board** (its column and exclusion tag), by PMID.
+- **An analysis's tick** in a meta-analysis's column, by the review's own analysis id,
+  which survives a new study version (or NeuroStore's id, for an analysis the review
+  never read).
+- **Which version of a study the studyset holds.** A version a person swapped in, a study
+  they removed or added, and a version of the user's own that they edited on Compose
+  (when the review would replace it) are kept, each with its annotation as it stands.
+
+**Left as they are:**
+- Records, tags, imports and sources a person added to the board, and the info tags they
+  put on the review's records.
+- Annotation columns a person added; each analysis keeps its value in them.
+- Studies in the studyset without a PMID, or a second version of the same study.
+- A specification changed on Compose (its estimator, corrector or filter): a push
+  updates a specification only while it still holds what the push last sent. The ones
+  kept are named under `specifications_kept`.
+
+**What a push reports.** `compose_edits` in its output: per kind (`study`, `studyset`,
+`analysis`), the edits `kept`, those `new_since_last_push` and those `withdrawn`; how many
+are `not_recorded`; whether Compose keeps a record at all (`compose_keeps_a_record`);
+what was `left_alone`; and the `feedback` rows added.
+
+**Learning from them.** Each standing study or analysis edit that disagrees with the
+judges' current decision becomes a verdict in `REVIEW/pilot/feedback.jsonl`, marked
+`via: compose`, once per decision, value and criteria version:
+- **A record a person included** that the judges excluded is a disagreement at the stage
+  that excluded it, naming the criterion its exclusion tag named.
+- **A record a person excluded** is a disagreement at the column's stage (Screening is
+  the abstract, Eligibility the full text), naming the criterion if they chose one of
+  the review's criterion tags (`synthesizer_<stage>_<criterion id>`).
+- **An analysis ticked or unticked** is a disagreement on that analysis and meta-analysis.
+- **The note** says what changed, by whom and when, and carries the person's own note.
+- **An edit set back** to the judges' decision adds an agreement.
+- **Study versions** a person swapped or edited are kept and reported, not learned from.
+
+`pilot.py summary` reads these verdicts with the review page's, and the agent proposes
+criteria edits from them as it does after a pilot. As on the review page, a verdict
+changes no decision; a criteria edit, registered as an amendment, changes the next push,
+and the person's fixes still stand over it.
+
+**`compose.py pull REVIEW`** does the reading, recording and learning alone, and writes
+nothing to Compose. A push does the same first, so pulling is only needed to learn from
+the fixes before pushing.
+
+**A save on Compose during a push.** Right before it writes the project, a push reads the
+project's `updated_at` again. If the browser saved the project since the push read it,
+the push stops with exit 4: the studyset and annotation are written, the project is not.
+Pushing again reads that save too.
+
+**Older projects.** A project pushed before `pushed.json` existed has no record of the
+last push. Its first push keeps every difference between Compose and the review's new
+decisions as a standing edit, `recorded: false`. On a Compose that keeps no record of
+edits, fixes are found and kept the same way, without who and when.
 
 ## Who pushed
 
@@ -138,6 +215,8 @@ request came through the agents' sign-in.
 protocol, and `review.yaml` is never changed by a push.
 
 - **A push that stopped half-way** continues from the last record it made.
+- **Fixes a person made on Compose** are kept and reported; see "A person's fixes on
+  Compose".
 - **After an amendment**, export and fit again, then push: the same studyset, annotation
   and project are updated, and with maps each meta-analysis gets a new result. Compose
   shows the newest.
@@ -151,8 +230,9 @@ protocol, and `review.yaml` is never changed by a push.
   push it as a project of its own. A folder that was moved, or cloned on another machine,
   keeps its project.
 - **Earlier versions on Compose.** Like any Compose project, it holds the newest state:
-  one curation board, studyset and annotation. A search changed by an amendment replaces
-  the board's records. Each upload of maps adds a result to each meta-analysis, with a
+  one curation board, studyset and annotation: the latest push, with a person's fixes
+  laid over it. A search changed by an amendment replaces the board's records the review
+  made. Each upload of maps adds a result to each meta-analysis, with a
   snapshot of the studyset and annotation it was fitted on, so earlier versions survive
   through their results; a private project with held maps keeps only the newest.
   `protocol.versions` in the origin says what each version changed.
