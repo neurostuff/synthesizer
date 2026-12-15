@@ -8,6 +8,8 @@
 Reads results/nimads/studyset.json and annotation.json (written by
 `ledger.py export`) and writes results/meta/<target>/ with NiMARE's maps and a
 summary.json per target. Estimator and corrector default to review.yaml `meta:`.
+It then rewrites results/compose/project.json, the review as a Compose project, to say
+which maps were fitted.
 
 Points whose coordinate space is unknown (null in the export) need a stated policy, recorded in
 every summary.json. NiMARE itself labels them "UNKNOWN", leaves them untransformed and relabels
@@ -251,7 +253,20 @@ def main(argv=None) -> int:
         summary[target] = info
         print(json.dumps(info))
     merge_summary(meta_root, summary, partial=bool(args.targets))
+    if meta_root.resolve() == (args.review_dir / "results" / "meta").resolve():
+        print(json.dumps({"compose_project": refresh_compose_project(args.review_dir)}))
     return 0
+
+
+def refresh_compose_project(review_dir: Path) -> dict:
+    """Bring results/compose/project.json up to date with the maps just fitted (ledger.py
+    writes it at export). Best effort: the maps are made whatever happens here."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "cbma-review" / "scripts"))
+        import ledger  # type: ignore
+        return ledger.write_compose_project(review_dir)
+    except Exception as exc:  # noqa: BLE001
+        return {"written": False, "why": f"{type(exc).__name__}: {exc}"}
 
 
 if __name__ == "__main__":

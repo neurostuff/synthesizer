@@ -28,7 +28,9 @@ Always run scripts from your workspace root using the workspace's isolated Pytho
 | Records + combined mode | `ledger.py import-analyses`, then `run_stage.py --stage fulltext` |
 | Separate stages (full-text modes) | `run_stage.py --stage fulltext`, then `ledger.py import-analyses` or `run_stage.py --stage extraction`, then `run_stage.py --stage selection` |
 | Inspect decisions in browser | `review_page.py` |
-| Export, fit maps & build report | `ledger.py export`, `run_meta.py`, `report.py` |
+| Export | `ledger.py export` |
+| Fit maps & build report on your computer | `run_meta.py`, `report.py` |
+| Put the review in your Neurosynth Compose account | `compose.py login`, `compose.py push` |
 
 ## cbma-review/scripts/bootstrap.py
 
@@ -68,7 +70,7 @@ The single script permitted to validate and write decisions.
 
 ### ledger.py export
 
-`export REVIEW [--allow-pending] [--include-table-only]` writes `results/nimads/studyset.json` and `annotation.json`. It refuses to run while any study is pending unless you pass `--allow-pending` (intended for pilots). Passing `--include-table-only` also keeps judge-extracted points found somewhere in the table outside a single verified row.
+`export REVIEW [--allow-pending] [--include-table-only]` writes `results/nimads/studyset.json` and `annotation.json`, and the review as a Neurosynth Compose project, `results/compose/project.json` (reported under `compose_project`; no network). It refuses to run while any study is pending unless you pass `--allow-pending` (intended for pilots). Passing `--include-table-only` also keeps judge-extracted points found somewhere in the table outside a single verified row.
 
 ### ledger.py batches and ingest
 
@@ -152,7 +154,23 @@ Terminal and chat fallback when you can't open a browser, and also how the agent
 
 ## cbma-nimare/scripts/run_meta.py
 
-`run_meta.py REVIEW [--targets NAME ...] [--estimator mkdadensity|ale|kda] [--corrector fdr|montecarlo|bonferroni] [--min-studies 10] [--unknown-space mni|exclude] [--output-dir results/meta]` runs one NiMARE meta-analysis per target from the exported NiMADS files, reading defaults from `review.yaml` `meta:`.
+`run_meta.py REVIEW [--targets NAME ...] [--estimator mkdadensity|ale|kda] [--corrector fdr|montecarlo|bonferroni] [--min-studies 10] [--unknown-space mni|exclude] [--output-dir results/meta]` runs one NiMARE meta-analysis per target from the exported NiMADS files, reading defaults from `review.yaml` `meta:`. It then brings `results/compose/project.json` up to date with the maps it fitted. A review needs it only when its meta-analyses run on your computer.
+
+## neurostore/scripts/compose.py
+
+Puts a finished review in your Neurosynth Compose account as a project. See [Your project on Neurosynth Compose](../guide/results.md#your-project-on-neurosynth-compose).
+
+| Command | What it does |
+|---|---|
+| `compose.py login` | Opens the Neurosynth Compose sign-in page in your browser and waits for your approval. `--start` only prints the link; `--finish` waits for a sign-in started that way; `--no-browser` prints the link instead of opening it. |
+| `compose.py whoami` | Shows whether you are signed in, and as whom |
+| `compose.py logout` | Revokes the sign-in and removes it from this computer |
+| `compose.py status REVIEW` | Says whether the review can be pushed, whether it was, and what a push would send |
+| `compose.py push REVIEW` | Creates the project, or updates it if the review was pushed before, from `results/compose/project.json` (which it writes again with the ids it made). Without maps made on your computer, the meta-analyses are set up on Compose to run there, and the output says `"maps": "not run"`. `--dry-run` sends nothing and lists what would be sent; for a review already pushed, it also reads Compose and previews the fixes made there that the push would keep, and which of the review's changed decisions would land. `--public` makes the project public. `--maps` uploads the maps, which Compose stores in a public NeuroVault collection; `--no-maps` holds them back. |
+| `compose.py pull REVIEW` | Reads the fixes made to the project on Compose (records moved, analyses ticked, study versions swapped), records them in `compose/edits.json`, and adds the ones that disagree with the judges to your feedback. Writes the project as Compose holds it to `compose/remote.json`, in the shape of `results/compose/project.json`. Sends nothing. A push does this first and keeps the fixes. |
+| `compose.py decline REVIEW` | Records that you don't want this review pushed, so the agent stops offering |
+
+`compose.py --env staging ...` targets the staging platform.
 
 ## cbma-nimare/scripts/report.py
 

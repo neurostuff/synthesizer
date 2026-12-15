@@ -1,6 +1,6 @@
 ---
 name: cbma-nimare
-description: Export a review's verified, selected coordinates as a NiMADS studyset and annotation, and run coordinate-based meta-analyses (MKDA density, ALE, KDA) with NiMARE, one per meta-analysis. Use when a cbma-review has finished analysis selection, or when asked to meta-analyse a NiMADS studyset.
+description: Export a review's verified, selected coordinates as a NiMADS studyset and annotation, and run coordinate-based meta-analyses (MKDA density, ALE, KDA) with NiMARE, one per meta-analysis. Use when a cbma-review has finished analysis selection and the user chose to run its meta-analyses on this machine, or when asked to meta-analyse a NiMADS studyset.
 ---
 
 # CBMA with NiMARE
@@ -9,7 +9,9 @@ description: Export a review's verified, selected coordinates as a NiMADS studys
    ```bash
    PYTHON SKILLS/cbma-review/scripts/ledger.py export REVIEW
    ```
-   This writes `REVIEW/results/nimads/studyset.json` and `annotation.json`.
+   This writes `REVIEW/results/nimads/studyset.json` and `annotation.json`, and the
+   review as a Neurosynth Compose project, `REVIEW/results/compose/project.json`
+   (`neurostore` skill, "Pushing a finished review to Neurosynth Compose").
    - **What is exported:** only full-text-included studies, and only points
      verified against a row of their table.
    - **Annotation:** one boolean column per meta-analysis.
@@ -21,7 +23,9 @@ description: Export a review's verified, selected coordinates as a NiMADS studys
    - **Pending studies:** `--allow-pending` exports only the finished studies.
      Use it only for pilots, and say so in the results.
 
-2. **Run the meta-analyses** with the workspace's interpreter, which has the pinned NiMARE:
+2. **Run the meta-analyses** with the workspace's interpreter, which has the pinned NiMARE.
+   In a `cbma-review`, only when the user chose to run them here (its step 7); a review put
+   on Neurosynth Compose instead has its meta-analyses run there.
    ```bash
    PYTHON SKILLS/cbma-nimare/scripts/run_meta.py REVIEW
    ```
@@ -39,7 +43,8 @@ description: Export a review's verified, selected coordinates as a NiMADS studys
      the user asks for. (NiMARE on its own also fits them as MNI, with only a log
      warning; the script states it.)
    - **Outputs:** maps go to `REVIEW/results/meta/<meta-analysis>/`, with a
-     `summary.json` per meta-analysis and one overall.
+     `summary.json` per meta-analysis and one overall. The script then brings
+     `results/compose/project.json` up to date with which maps were fitted.
 
 3. **Report per meta-analysis:** the study and analysis counts, the estimator and
    corrector, and where the maps are. Mention any meta-analysis that was skipped for too

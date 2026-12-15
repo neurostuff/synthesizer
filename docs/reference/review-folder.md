@@ -30,7 +30,7 @@ REVIEW/
   decisions/<stage>.jsonl     accepted decisions (append-only, written by ledger.py)
   analyses/<pmid>.json        accepted analyses and verified coordinates
   pilot/
-    feedback.jsonl            your agree/disagree verdicts from the review page or pilot.py
+    feedback.jsonl            your agree/disagree verdicts from the review page, pilot.py or your fixes on Compose
     criterion_notes.jsonl     notes you left on individual criteria
     parse_flags.jsonl         studies you flagged as misparsed
     findings.md               readable summary generated when clicking Finish review
@@ -38,10 +38,18 @@ REVIEW/
     criteria.json             all numbered criteria
     prisma.json               PRISMA counts and full protocol history
     nimads/                   studyset.json and annotation.json
-    meta/<meta-analysis>/            NiMARE NIfTI maps and summary.json
-    report.html               self-contained interactive NiiVue results page
+    compose/project.json      the review as a Neurosynth Compose project; what a push sends
+    meta/<meta-analysis>/            NiMARE NIfTI maps and summary.json (when run on your computer)
+    report.html               self-contained interactive NiiVue results page (when run on your computer)
     parse_report.{json,md}    side-by-side NeuroStore parse report (optional)
+  compose/
+    link.json                 the Neurosynth Compose project this review was pushed to (optional)
+    pushed.json               what the last push wrote, and the review's own decision for each item
+    edits.json                the fixes made on Compose that stand, with who and when
+    remote.json               the project as Compose held it at the last pull, in the shape of results/compose/project.json
 ```
+
+`results/compose/project.json` is a standard export, like `results/nimads/`: rebuilt from the review whenever it is exported, and it travels with a copied folder. It has two parts. `compose` holds the project in the fields Compose accepts: its curation, the studyset and annotation (with their NeuroStore ids once pushed), and each meta-analysis with its specification. `local` holds what stays on your computer: ids, each study's NeuroStore version, and which maps were made here. `compose/` is different: it ties this folder to one particular project on Compose.
 
 ## What you may touch
 
@@ -51,6 +59,7 @@ REVIEW/
 | `pilot/` | Update through the review page or `pilot.py` rather than editing JSONL by hand. |
 | `results/` | Regenerate via `export`, `run_meta.py`, or `report.py`; hand edits get overwritten. |
 | `decisions/`, `analyses/`, `protocol/` | **Don't edit.** `ledger.py` is the only valid writer, and manual edits break the audit trail. |
+| `compose/link.json` | **Don't edit or delete.** It ties the review to its Neurosynth Compose project; without it the next push makes a second project. |
 | `work/` | Leave intact—it holds the complete raw record of every judge call. |
 | `neurostore/features.json` | Deleting this file forces a fresh fetch of NeuroStore features; any changed study record will re-open only that study's decisions. |
 | `fulltext/raw/` | Safe to delete to free disk space, though re-running retrieval will download PMC files again. |

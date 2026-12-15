@@ -22,7 +22,7 @@ stage has its own skill with the detailed instructions:
 | 4. Full-text screening | `screen-studies` | judges, in batches |
 | 5. Coordinate extraction | `extract-coordinates`, or `neurostore` records | judges, one study per batch; or a script |
 | 6. Analysis selection | `select-analyses` | judges, one study per batch |
-| 7. Meta-analysis | `cbma-nimare` | a script (NiMARE) |
+| 7. Meta-analysis | `cbma-nimare` here, or on Neurosynth Compose (`neurostore`), as the user chooses | a script (NiMARE), or Compose |
 
 `SKILLS` below means the directory that holds these skill folders (the parent of
 this file's directory). `REVIEW` means the review folder, the one with
@@ -701,7 +701,39 @@ decision (Asking the user).
    the NeuroStore record in a review that reads records, and the extracted analyses, and
    decide every analysis × meta-analysis pair in compact form with one concise verbatim
    `evidence` quote per analysis. Skip the stage if `review.yaml` defines no meta-analyses.
-7. **Export and meta-analysis:** `LEDGER export REVIEW`, then follow `cbma-nimare`.
+7. **Export, then ask what comes next.** Once selection is done and the audit passes, run
+   `LEDGER export REVIEW`. It writes the review's standard files: the NiMADS studyset and
+   annotation, and the review as a Neurosynth Compose project (`results/compose/project.json`).
+   Then run `PYTHON SKILLS/neurostore/scripts/compose.py status REVIEW` and ask the user
+   one question (Asking the user): the review is finished, and the meta-analyses can be run
+   on this machine or on Neurosynth Compose. Use plain words; the user may be new to both.
+   - **Run the meta-analyses here now.** The maps are made on this machine (`cbma-nimare`)
+     and the results page opens. The review can still go to Compose afterwards, with the
+     maps kept on this machine unless the user asks for them to go too.
+   - **Put the review on Neurosynth Compose, without maps.** The review becomes a private
+     project in the user's Compose account; they sign in once. There they can go through
+     the judges' decisions in detail and override any of them, and run the meta-analyses
+     on Compose, in the cloud, with the studies and analyses as they leave them. If they
+     run the review again later (after changing a criterion, say) and put it on Compose
+     again, their overrides are kept. If `status` says `pushed`, this updates the same
+     project. If its `plan` has `as_your_own_version` above zero, say that those studies
+     are added to NeuroStore as the user's own versions.
+   - **Neither for now.** The review stays on this machine. Either can be done later.
+
+   **Recommend** putting it on Compose when `status` reports `default: true` (a review that
+   reads NeuroStore's records), with the reason: checking the judges' decisions and running
+   the meta-analyses then happen in one place, and the user's overrides outlast later runs.
+   Otherwise recommend running the meta-analyses here. Leave the Compose option out when
+   `status` says `declined` (the user declined it for this review) unless they ask, and
+   when it reports `ready: false`, saying why in one line.
+
+   **Then:**
+   - **Here:** follow `cbma-nimare` from step 2 (the export is done), then "Finishing".
+   - **On Compose:** follow the `neurostore` skill's "Pushing a finished review to
+     Neurosynth Compose". The user has just chosen it, so don't ask again: say in one line
+     what will be sent and go on to the sign-in. No maps go: none were made. Then
+     "Finishing".
+   - **Neither:** "Finishing".
 
 ## Audit checklist (between stages; it is part of the method)
 
@@ -731,7 +763,9 @@ A stage runner does these and reports them. Without one, do them yourself.
 
 ## Finishing
 
-Write the user one short message, in this order:
+Write the user one short message, for the choice they made at step 7 (Stage by stage).
+
+**Meta-analyses run here:**
 1. **Done, and where the results are:** the results page (`cbma-nimare` steps 4 and 5),
    opened in the user's default browser, and its artifact link where you published one.
    Don't write a report page of your own: this one is built from the review's records, so
@@ -743,15 +777,45 @@ Write the user one short message, in this order:
    - studies unavailable (no record or no text), and the option that would recover them;
    - points fitted as MNI for want of a stated space (the count);
    - meta-analyses skipped for too few studies.
-4. **One closing line** offering the review page for auditing, and, separately,
+4. **Neurosynth Compose, in a review that reads NeuroStore's records:** offer, once, to
+   put the review on Compose as well (`neurostore` skill, "Pushing a finished review to
+   Neurosynth Compose"): say what is sent, that the maps stay on this machine unless they
+   ask, and ask the user to sign in with the link the script prints. In other reviews, push
+   only on request.
+5. **One closing line** offering the review page for auditing, and, separately,
    interpretation ("Want my reading of the maps?").
+
+**Put on Compose without maps:**
+1. **Done, and where the review is:** the project's link (`url` from the push). On
+   Compose, the project's Review tab holds the judges' decisions, where the user agrees or
+   disagrees with each one, and each meta-analysis is set up to run there with the studies
+   and analyses as they leave them. If they run the review again later and push it, their
+   overrides are kept.
+2. **The counts,** from `results/prisma.json`, as above; then each meta-analysis's studies
+   and analyses as the review selected them.
+3. **What the user should know,** as above, without the map lines; and, if the push made
+   any, how many studies were added to NeuroStore as the user's own versions.
+4. **One closing line:** the meta-analyses can also be run on this machine later, if they
+   want maps here.
+
+**Neither for now:**
+1. **Done:** the review is finished and stays on this machine.
+2. **The counts** and **what the user should know,** as above, without the map lines.
+3. **One closing line** offering the review page for checking the decisions, and saying
+   that the meta-analyses can be run here, or the review put on Compose, whenever they
+   want.
+
+Build the results page only when the meta-analyses ran here: it is a page of maps. The
+review page works with or without maps.
 
 Leave out costs, the stage runners' audit samples, commits and the list of files: say
 "Everything is in `REVIEW/results/`" instead. Don't describe the maps' regions or say
 whether they match expectations.
 
 **Then offer the review page** (see "The review page"), and say what it is for: checking
-what each map was built from, and auditing a sample of the judges' decisions.
+what each meta-analysis collected (and, when the meta-analyses ran here, what each map was
+built from), and auditing a sample of the judges' decisions. A user who put the review on
+Compose can do this there instead, in the project's Review tab.
 - **Point the user at the Overview's "Worth a look" list and its three "What decided"
   blocks, and at Meta-analyses.** Few users read every decision; these say where to read. A
   criterion that excluded far more than they expected, or a meta-analysis that collected the
@@ -777,7 +841,8 @@ work/<stage>/batch_*.json   batches waiting for judges; judge_responses/ per att
 decisions/<stage>.jsonl     accepted decisions (append-only; the ledger writes these)
 analyses/<pmid>.json        accepted, verified coordinate extractions
 pilot/                      the user's review: feedback.jsonl, criterion_notes.jsonl, general_feedback.jsonl, parse_flags.jsonl, findings.md
-results/                    prisma.json, criteria.json, nimads/, meta/, report.html, parse_report.{json,md}
+results/                    prisma.json, criteria.json, nimads/, compose/project.json, meta/, report.html, parse_report.{json,md}
+compose/                    this folder's link to one Compose project: link.json, pushed.json, edits.json, remote.json
 ```
 
 ## Appendix: fallback without a judge CLI

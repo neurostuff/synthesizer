@@ -2135,7 +2135,8 @@ def cmd_status(rv: Review, write: bool = True) -> dict:
 # --------------------------------------------------------------------------- #
 
 def cmd_export(rv: Review, allow_pending: bool, include_table_only: bool) -> dict:
-    """Write results/nimads/{studyset,annotation}.json from full-text-included studies.
+    """Write results/nimads/{studyset,annotation}.json from full-text-included studies, and
+    results/compose/project.json, the same review as a Compose project.
 
     Points are exported only when verified against their table (row-level by
     default). An analysis with a missing selection decision is left out of the
@@ -2203,7 +2204,34 @@ def cmd_export(rv: Review, allow_pending: bool, include_table_only: bool) -> dic
     write_json(out / "annotation.json", annotation)
     return {"studies": len(studies), "analyses": len(notes), "targets": targets, "dropped": dict(dropped),
             "protocol": {"version": protocol["version"], "amendments": protocol["amendments"]},
-            "written": [str(out / "studyset.json"), str(out / "annotation.json")]}
+            "written": [str(out / "studyset.json"), str(out / "annotation.json")],
+            "compose_project": write_compose_project(rv.root)}
+
+
+def write_compose_project(root: Path) -> dict:
+    """results/compose/project.json: the review as a Neurosynth Compose project, written by the
+    neurostore skill's compose.py from this export. No network. The export has succeeded
+    whatever happens here, so a failure is reported, not raised."""
+    path = Path(__file__).resolve().parents[2] / "neurostore" / "scripts" / "compose.py"
+    try:
+        if not path.exists():
+            raise FileNotFoundError(f"the neurostore skill is not installed ({path})")
+        import importlib.util
+        # compose.py imports this module as `ledger`; give it this one, also when it runs as __main__.
+        sys.modules.setdefault("ledger", sys.modules[__name__])
+        compose = sys.modules.get("synthesizer_compose")
+        if compose is None:
+            spec = importlib.util.spec_from_file_location("synthesizer_compose", path)
+            compose = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(compose)
+            sys.modules["synthesizer_compose"] = compose
+        return compose.write_project_document(Path(root))
+    except Exception as exc:  # noqa: BLE001
+        # A document from an earlier export would no longer match this one.
+        stale = Path(root) / "results" / "compose" / "project.json"
+        if stale.exists():
+            stale.unlink()
+        return {"written": False, "why": f"{type(exc).__name__}: {exc}"}
 
 
 # --------------------------------------------------------------------------- #
