@@ -2,8 +2,13 @@
 
 `compose.py push REVIEW` turns a finished review into an ordinary Neurosynth Compose
 project in the signed-in user's account. It uses Compose's own objects, so the project
-sits with the user's other projects, and Compose's own tools work on it: adding a
-specification with another estimator, running it there, cloning it, making it public.
+sits with the user's other projects, and Compose's own tools work on it: running its
+meta-analyses there, adding a specification with another estimator, cloning it, making it
+public.
+
+A review can be pushed with or without maps made on this machine. At the end of a review
+the user chooses (`cbma-review` step 7): run the meta-analyses here, push the review
+without maps and run them on Compose, or neither for now.
 
 ## The mapping
 
@@ -13,10 +18,62 @@ specification with another estimator, running it there, cloning it, making it pu
 | Every record found | Curation records in the PRISMA columns | See "Curation" below. |
 | The included studies | A NeuroStore studyset | Links NeuroStore's study versions; see "Studies". |
 | Analysis selection | A NeuroStore annotation | One true/false column per meta-analysis, named after it. |
-| Each meta-analysis | A Compose specification and meta-analysis | Estimator and corrector as fitted; the specification's `filter` is the meta-analysis's column. |
+| Each meta-analysis | A Compose specification and meta-analysis | Estimator and corrector as fitted, or as `review.yaml` `meta:` sets them (MKDA density and FDR by default) when not fitted here; the specification's `filter` is the meta-analysis's column. |
 | The maps and cluster tables | A Compose result, only with `--maps` or `--public` | See "Maps". |
 | The protocol, judges and counts | `provenance.origin` on the project | See "Origin". |
 | Each judge's decision, with its reason and quotes | `provenance.synthesizerReview` on the project | Read by Compose's Review tab; see "Review tab". The user's own audit stays in the review folder. |
+
+## The project document
+
+The review as a Compose project is a file of the review, `REVIEW/results/compose/project.json`,
+as the NiMADS studyset and annotation are (`results/nimads/`). `ledger.py export` writes it,
+`run_meta.py` brings it up to date with the maps it fitted, and each push writes it again
+with the ids it made. A push sends it, so what the review holds and what Compose holds have
+the same structure. An export that cannot write it (an export with no studies, say) says why
+under `compose_project` and removes the earlier one, which would no longer match.
+
+```json
+{
+  "schema": 1,
+  "about": "...",
+  "compose": {
+    "project": {"name": "...", "description": "...", "type": "CBMA", "public": false, "tags": ["Synthesizer"],
+                "provenance": {"type": "CBMA", "curationMetadata": {}, "extractionMetadata": {},
+                               "metaAnalysisMetadata": {"canEditMetaAnalyses": true}, "origin": {},
+                               "managed": {}, "synthesizerReview": {}},
+                "neurostore_studyset_id": "...", "neurostore_annotation_id": "..."},
+    "meta_analyses": [{"name": "...", "description": "...", "tags": ["Synthesizer"],
+                       "provenance": {"origin": {"schema": 2, "source": "synthesizer"}},
+                       "specification": {"type": "CBMA", "estimator": {}, "corrector": {}, "filter": "...",
+                                         "conditions": [true], "weights": [1]}}]
+  },
+  "local": {"written_at": "...", "nimads": {}, "compose": {}, "studies": [], "meta_analyses": {}, "pending": {}}
+}
+```
+
+- **`compose`** holds only what Compose accepts, in its field names and shapes.
+  `compose.project` is the body a first push creates the project with; a later push sends
+  its `provenance` and the two NeuroStore ids (see "Pushing again"). Each entry of
+  `compose.meta_analyses` is a meta-analysis with its specification nested in it, as
+  Compose returns them: the push creates the specification, then the meta-analysis with
+  the specification's id and the project's.
+- **`local`** is never sent: when the file was written, where the NiMADS files are, the
+  ids of the linked project, studyset, annotation, specifications and meta-analyses, each
+  study's NeuroStore version and analysis ids (`"a new version"` for one the next push
+  will make), and each meta-analysis's run here: whether it was run, fitted or skipped,
+  and its map files.
+- **Before the first push** the ids NeuroStore and Compose give are null, and
+  `studyStatusList` lists only versions that exist already. A push fills them in.
+  `origin` has `pushed_at`, `push_id` and `agent` only in the file a push wrote; an export
+  after it writes the review as it then stands, not yet pushed.
+- **What the push sends** is `compose`, with a person's edits that stand laid over it:
+  their moves on the curation board, and the studies they put in or took out of the
+  studyset (`studyStatusList` lists the studyset as written). The file keeps the review's
+  own decisions; the edits are in `REVIEW/compose/edits.json`.
+- **`compose.py pull REVIEW`** writes the project as Compose holds it in the same shape, to
+  `REVIEW/compose/remote.json`: the project's fields, and its meta-analyses with their
+  specifications as Compose holds them now. Comparing the two files shows what changed on
+  Compose since the push.
 
 ## Studies
 
@@ -60,11 +117,15 @@ review's counts.
 Compose keeps a result's maps in a NeuroVault collection that it creates itself, and it
 does not make that collection private. So while the project is private the maps are held
 back: the project has its studyset, annotation and specifications, and no result, which
-is what a private Compose project looks like before its owner uploads a run.
+is what a private Compose project looks like before its owner runs it or uploads a run.
 
 - `--maps` uploads them anyway. Say first that the collection is public.
 - `--public` makes the project public and uploads the maps, unless `--no-maps`.
-- A meta-analysis that was not fitted (too few studies) has no maps to upload.
+- A meta-analysis that was not fitted here (not run, or skipped for too few studies) has
+  no maps to upload.
+- **A review whose meta-analyses were not run here** pushes the same project, without
+  results: `maps` is `"not run"` in the push's output and in `origin`, and the user runs
+  the meta-analyses on Compose with the studies and analyses as they leave them.
 
 ## Origin
 
@@ -101,7 +162,9 @@ judgments made under it, the search it ran, its meta-analyses, and what it chang
 version before (`search`, a stage's criteria, `meta-analyses`). The project shows the newest
 version; this says how it got there.
 
-Each meta-analysis carries `provenance.origin` with `schema` and `source` only. The
+`maps` is `"held"` (maps were fitted here and stayed here), `"uploaded"`, or `"not run"`
+(no map was fitted here). Each meta-analysis carries `provenance.origin` with `schema` and
+`source` only. The
 judges' model is written without any gateway route in front of it. `agent` is the harness
 that ran the push (below), or null. `push_id` is the push's id, as in its `Neurostore-Push`
 header: the next push trusts its folder's `pushed.json` only when it names this push.
@@ -262,14 +325,17 @@ request came through the agents' sign-in.
 ## Pushing again
 
 `REVIEW/compose/link.json` holds the id of everything a push made. It is not part of the
-protocol, and `review.yaml` is never changed by a push.
+protocol, and `review.yaml` is never changed by a push. `REVIEW/compose/` is this folder's
+link to one project (`link.json`, `pushed.json`, `edits.json`, `remote.json`); the project
+document in `results/compose/` is the review's own, and a copied folder may push it as a
+project of its own.
 
 - **A push that stopped half-way** continues from the last record it made.
 - **Fixes a person made on Compose** are kept and reported; see "A person's fixes on
   Compose".
-- **After an amendment**, export and fit again, then push: the same studyset, annotation
-  and project are updated, and with maps each meta-analysis gets a new result. Compose
-  shows the newest.
+- **After an amendment**, export (and fit again, if the maps are made here), then push:
+  the same studyset, annotation and project are updated, and with maps each meta-analysis
+  gets a new result. Compose shows the newest.
 - **The project's name, description and visibility** are set on the first push only.
   After that they are the user's to change on Compose.
 - **A meta-analysis removed by an amendment** stays on Compose; the push names it under

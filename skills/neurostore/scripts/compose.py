@@ -22,7 +22,14 @@ What a push makes, all owned by the signed-in user (references/compose-push.md h
 
 Maps are held back while the project is private: Compose stores maps in a NeuroVault
 collection, and it makes that collection public. --maps uploads them anyway; --public
-uploads them unless --no-maps.
+uploads them unless --no-maps. A review whose meta-analyses were not run here pushes without
+maps (`maps: "not run"`), and the meta-analyses are set up on Compose for the user to run there.
+
+What a push sends is the project document, REVIEW/results/compose/project.json: the review
+as Compose models a project, written at every export (`ledger.py export` calls
+write_project_document) and again by the push with the ids it made. Its `compose` part is
+what Compose accepts; its `local` part never leaves the machine. `pull` writes the project as
+Compose holds it in the same shape, to REVIEW/compose/remote.json.
 
 A push is resumable and repeatable. Every id it creates is written to REVIEW/compose/link.json
 at once, so a push that stopped half-way continues, and a push after an amendment updates
@@ -835,6 +842,8 @@ def build_plan(review: Path) -> dict:
             "estimator": {"type": ESTIMATORS[estimator], "args": dict(spec_meta.get("estimator_args") or {})},
             "corrector": {"type": corrector_type, "args": dict(corrector_args, **(spec_meta.get("corrector_args") or {}))},
             "analyses": selected, "studies": summary.get("studies"), "fitted": bool(files["maps"]),
+            # Run here: run_meta.py wrote its summary, a map or a reason it skipped this one.
+            "run": bool(summary), "skipped": summary.get("skipped"),
             "summary": {k: summary.get(k) for k in ("analyses", "studies", "spaces", "unknown_space") if k in summary},
             "files": files,
             "method_description": boilerplate.read_text().strip() if boilerplate.exists() else None,
@@ -882,11 +891,182 @@ def describe(plan: dict, link: dict, public: bool, maps: bool) -> dict:
         "studies": {"in_studyset": len(plan["studies"]), "linked_to_neurostore": len(plan["studies"]) - len(own),
                     "as_your_own_version": len(own), "own_version_pmids": [s["pmid"] for s in own]},
         "meta_analyses": [{"name": m["name"], "estimator": m["estimator"]["type"], "corrector": m["corrector"]["type"],
-                           "analyses": m["analyses"], "maps": ("uploaded to NeuroVault, public" if maps and m["fitted"]
-                                                               else "none fitted" if not m["fitted"] else "held back")}
-                          for m in plan["meta_analyses"]],
-        "maps": "uploaded" if maps else "held",
+                           "analyses": m["analyses"], "maps": _maps_of(m, maps)} for m in plan["meta_analyses"]],
+        "maps": maps_status(plan, maps),
     }
+
+
+def _maps_of(m: dict, maps: bool) -> str:
+    """What happens to one meta-analysis's maps, in the user's terms."""
+    if m["fitted"]:
+        return "uploaded to NeuroVault, public" if maps else "held back"
+    if m.get("skipped"):
+        return f"none: skipped here, {m['skipped']}"
+    return "none: not run here (Compose can run it)" if not m.get("run") else "none fitted"
+
+
+def maps_status(plan: dict, maps: bool) -> str:
+    """What a push does with the maps: "uploaded" or "held", or "not run" when no meta-analysis
+    was fitted on this machine (the review asked Compose to run them, or every one was skipped)."""
+    if not any(m["fitted"] for m in plan["meta_analyses"]):
+        return "not run"
+    return "uploaded" if maps else "held"
+
+
+# --------------------------------------------------------------------------- #
+# The project as Compose holds it, kept in the review folder
+# --------------------------------------------------------------------------- #
+
+PROJECT_SCHEMA = 1
+PROJECT_KEYS = ("name", "description", "type", "public", "tags", "provenance",
+                "neurostore_studyset_id", "neurostore_annotation_id")
+# What a push sends again when it updates a project: the name, description and visibility are
+# the user's to change on Compose after the first push.
+UPDATE_KEYS = ("provenance", "neurostore_studyset_id", "neurostore_annotation_id")
+SPECIFICATION_KEYS = ("type", "estimator", "corrector", "filter", "conditions", "weights")
+META_ANALYSIS_KEYS = ("name", "description", "tags", "provenance")
+ABOUT_PROJECT = ("compose: the review as a Neurosynth Compose project, in the fields Compose accepts; a push sends it, "
+                 "with the edits a person made on Compose laid over it. local: what this machine holds beyond it; "
+                 "never sent.")
+ABOUT_REMOTE = ("compose: the linked project as Compose held it when it was read, in the shape of "
+                "results/compose/project.json. local: ids and times of that reading; never sent.")
+
+
+def project_document_path(review: Path) -> Path:
+    """The review as a Compose project. It sits with the review's other standard exports
+    (results/nimads), is rebuilt from the ledger, and travels with a copied folder; the sync
+    state with one particular project stays in compose/."""
+    return review / "results" / "compose" / "project.json"
+
+
+def remote_path(review: Path) -> Path:
+    """The linked project as Compose held it at the last pull, in the project document's shape."""
+    return review / "compose" / "remote.json"
+
+
+def specification_body(m: dict) -> dict:
+    return {"type": "CBMA", "estimator": m["estimator"], "corrector": m["corrector"], "filter": m["name"],
+            "conditions": [True], "weights": [1]}
+
+
+def _relative(review: Path, path) -> str:
+    try:
+        return str(Path(path).relative_to(review))
+    except ValueError:
+        return str(path)
+
+
+def _link_ids(link: dict) -> dict:
+    return {"environment": link.get("environment"), "project": link.get("project_id"), "url": link.get("url"),
+            "studyset": link.get("studyset_id"), "annotation": link.get("annotation_id"),
+            "meta_analyses": {name: {"specification": e.get("specification_id"), "meta_analysis": e.get("meta_analysis_id")}
+                              for name, e in (link.get("meta_analyses") or {}).items()}}
+
+
+def project_document(plan: dict, link: dict, maps: bool = False, public: Optional[bool] = None,
+                     versions: Optional[Dict[str, str]] = None, analysis_ids: Optional[Dict[str, str]] = None,
+                     push: Optional[dict] = None) -> dict:
+    """The review as Compose models a project, and what this machine holds beyond it.
+
+    `compose.project` is the project body a push creates (an update sends its provenance and
+    the two NeuroStore ids); `compose.meta_analyses` are the meta-analyses, each with the
+    specification it is made with, as Compose nests them. Ids not yet made (the NeuroStore
+    studyset and annotation, a study version of the user's own) are filled in by the push.
+    `versions` and `analysis_ids` are the study versions and NeuroStore analysis ids the push
+    resolved; without them, what the review and the last push already know. `push` adds the
+    push's own fields to the origin.
+    """
+    review = Path(plan["review"])
+    if versions is None:
+        versions = expected_versions(plan, link)
+    chosen = {pmid: vid for pmid, vid in versions.items() if vid and vid != NEW_VERSION}
+    if analysis_ids is None:
+        analysis_ids = {a["local_id"]: a["neurostore_id"] for s in plan["studies"]
+                        if s["mode"] == "link" and chosen.get(s["pmid"]) == s["version_id"] for a in s["analyses"]}
+        for pmid, made in (link.get("own_studies") or {}).items():
+            if made.get("study_id") and chosen.get(pmid) == made["study_id"]:
+                analysis_ids.update(made.get("analyses") or {})
+    listed = list(dict.fromkeys(chosen[s["pmid"]] for s in plan["studies"] if s["pmid"] in chosen))
+    origin = dict(plan["origin"], **(push or {}), maps=maps_status(plan, maps))
+    provenance = {
+        "type": "CBMA", "curationMetadata": plan["curation"],
+        "extractionMetadata": {"studysetId": link.get("studyset_id"), "annotationId": link.get("annotation_id"),
+                               "studyStatusList": [{"id": i, "status": "completed"} for i in listed]},
+        "metaAnalysisMetadata": {"canEditMetaAnalyses": True},
+        "origin": origin,
+        # A push writes these parts and keeps a person's edits to them, so Compose leaves them editable.
+        "managed": {"by": "synthesizer", "parts": MANAGED_PARTS, "keeps": "edits"},
+        # Read by Compose's Review tab; Compose keeps provenance keys it does not know. The
+        # next push rebuilds this push's decisions from it when the folder's own record of them
+        # is missing or out of date, so it also says which version of each study the review chose.
+        "synthesizerReview": dict(plan["review_document"], selections=[
+            dict(sel, analysis_id=analysis_ids.get(sel.get("local_analysis_id")))
+            for sel in plan["review_document"]["selections"]],
+            studyset_versions={pmid: vid for pmid, vid in sorted(versions.items()) if vid}),
+    }
+    project = {"name": plan["name"], "description": plan["description"], "type": "CBMA",
+               "public": bool(link.get("public", False)) if public is None else bool(public),
+               "tags": ["Synthesizer"], "provenance": provenance,
+               "neurostore_studyset_id": link.get("studyset_id"), "neurostore_annotation_id": link.get("annotation_id")}
+    metas = [{"name": m["name"], "description": m["description"], "tags": ["Synthesizer"],
+              "provenance": {"origin": {"schema": ORIGIN_SCHEMA, "source": "synthesizer"}},
+              "specification": specification_body(m)} for m in plan["meta_analyses"]]
+    local = {
+        "written_at": now(),
+        "nimads": {"studyset": "results/nimads/studyset.json", "annotation": "results/nimads/annotation.json"},
+        "compose": _link_ids(link),
+        "studies": [{"pmid": s["pmid"], "mode": s["mode"], "version": versions.get(s["pmid"]), "reason": s["reason"],
+                     "analyses": {a["local_id"]: analysis_ids.get(a["local_id"]) for a in s["analyses"]}}
+                    for s in plan["studies"]],
+        "meta_analyses": {m["name"]: {"run": m["run"], "fitted": m["fitted"], "skipped": m["skipped"],
+                                      "analyses": m["analyses"], "studies": m["studies"], "summary": m["summary"],
+                                      "maps": [_relative(review, p) for p in m["files"]["maps"]],
+                                      "method_description": m["method_description"]}
+                          for m in plan["meta_analyses"]},
+        "pending": plan["pending"],
+    }
+    return {"schema": PROJECT_SCHEMA, "about": ABOUT_PROJECT,
+            "compose": {"project": project, "meta_analyses": metas}, "local": local}
+
+
+def write_project_document(review: Path) -> dict:
+    """Write results/compose/project.json from the review as it stands; no network. The ids of
+    an earlier push are used only when compose/link.json is this folder's own."""
+    review = review.resolve()
+    plan = build_plan(review)
+    link = load_link(review)
+    if check_link_folder(review, link):
+        link = {"schema": LINK_SCHEMA}
+    doc = project_document(plan, link)
+    write_json(project_document_path(review), doc)
+    return {"written": str(project_document_path(review)), "maps": doc["compose"]["project"]["provenance"]["origin"]["maps"]}
+
+
+def remote_document(api: "Api", link: dict, state: dict) -> dict:
+    """The linked project as Compose holds it now, in the project document's shape (GETs only)."""
+    project = state["project"]
+    wanted = [e.get("meta_analysis_id") for e in (link.get("meta_analyses") or {}).values()]
+    wanted += [m.get("id") if isinstance(m, dict) else m for m in project.get("meta_analyses") or []]
+    metas, ids = [], {}
+    for mid in dict.fromkeys(m for m in wanted if m):
+        meta = api.call("GET", "compose", f"meta-analyses/{mid}", missing_ok=True)
+        if meta is None:
+            continue
+        spec_ref = meta.get("specification")
+        spec = spec_ref if isinstance(spec_ref, dict) else \
+            api.call("GET", "compose", f"specifications/{spec_ref}", missing_ok=True) if spec_ref else None
+        entry = {k: meta[k] for k in META_ANALYSIS_KEYS if k in meta}
+        entry["specification"] = None if spec is None else {k: spec[k] for k in SPECIFICATION_KEYS if k in spec}
+        metas.append(entry)
+        ids[meta.get("name") or mid] = {"meta_analysis": mid,
+                                        "specification": (spec or {}).get("id") or (spec_ref if isinstance(spec_ref, str) else None)}
+    local = {"read_at": now(), "updated_at": project.get("updated_at"),
+             "compose": dict(_link_ids(link), meta_analyses=ids),
+             "studyset": ((state.get("studyset") or {}).get("ids")),
+             "annotation_columns": sorted(((state.get("annotation") or {}).get("note_keys") or {}))}
+    return {"schema": PROJECT_SCHEMA, "about": ABOUT_REMOTE,
+            "compose": {"project": {k: project[k] for k in PROJECT_KEYS if k in project}, "meta_analyses": metas},
+            "local": local}
 
 
 # --------------------------------------------------------------------------- #
@@ -1739,15 +1919,17 @@ def _linked_project(review: Path, api: Api) -> dict:
 
 
 def cmd_pull(review: Path, api: Api) -> dict:
-    """Read the edits made on Compose since the last push, record them, and learn from them.
-    Writes nothing to Compose."""
+    """Read the edits made on Compose since the last push, record them, and learn from them;
+    write the project as Compose holds it to compose/remote.json. Writes nothing to Compose."""
     review = review.resolve()
     link = _linked_project(review, api)
     plan = build_plan(review)
     state, base, kept = _read_and_reconcile(review, plan, link, api, write=True)
     learned = learn(review, plan, kept, _tag_labels(state["curation"], plan["curation"]))
+    # Compose's project beside the review's own (results/compose/project.json), in the same shape.
+    write_json(remote_path(review), remote_document(api, link, state))
     return dict(summarize_edits(kept, learned), pulled=True, project_id=link["project_id"],
-                edits=str(edits_path(review)))
+                edits=str(edits_path(review)), remote=str(remote_path(review)))
 
 
 def preview_edits(review: Path, plan: dict, api: Api) -> dict:
@@ -1980,35 +2162,23 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
     save_base()
     log(f"annotation {link['annotation_id']}: {len(rows)} analyses, columns {', '.join(names)}")
 
-    # The curation board: the review's, with a person's moves laid over it.
+    # The project document: the review as Compose holds a project, written to the review folder
+    # and sent from there. What goes to Compose is that document with a person's edits that
+    # stand laid over it: their moves on the curation board, and their studyset.
+    store_ids = {local: store for st in resolved for local, store in st["analyses"].items()}
+    doc = project_document(plan, link, maps, public=public, versions=review_version, analysis_ids=store_ids,
+                           push={"pushed_at": now(), "push_id": push_id, "agent": api.declared.get("Neurostore-Agent")})
+    write_json(project_document_path(review), doc)
+    origin = doc["compose"]["project"]["provenance"]["origin"]
+    sent = json.loads(json.dumps(doc["compose"]["project"]))
     review_place = _placements(plan["curation"])
-    curation = plan["curation"]
     if state is not None:
-        curation = overlay_curation(curation, standing, state, _ours(plan, state))
+        sent["provenance"]["curationMetadata"] = overlay_curation(plan["curation"], standing, state, _ours(plan, state))
+    sent["provenance"]["extractionMetadata"]["studyStatusList"] = [{"id": i, "status": "completed"} for i in study_ids]
     moved = {e["pmid"]: e["value"] for e in standing.values() if e["kind"] == "study"}
 
-    store_ids = {local: store for st in resolved for local, store in st["analyses"].items()}
-    origin = dict(plan["origin"], pushed_at=now(), push_id=push_id, maps="uploaded" if maps else "held",
-                  agent=api.declared.get("Neurostore-Agent"))
-    provenance = {
-        "type": "CBMA", "curationMetadata": curation,
-        "extractionMetadata": {"studysetId": link["studyset_id"], "annotationId": link["annotation_id"],
-                               "studyStatusList": [{"id": i, "status": "completed"} for i in study_ids]},
-        "metaAnalysisMetadata": {"canEditMetaAnalyses": True},
-        "origin": origin,
-        # A push writes these parts and keeps a person's edits to them, so Compose leaves them editable.
-        "managed": {"by": "synthesizer", "parts": MANAGED_PARTS, "keeps": "edits"},
-        # Read by Compose's Review tab; Compose keeps provenance keys it does not know. The
-        # next push rebuilds this push's decisions from it when the folder's own record of them
-        # is missing or out of date, so it also says which version of each study the review chose.
-        "synthesizerReview": dict(plan["review_document"], selections=[
-            dict(sel, analysis_id=store_ids.get(sel.get("local_analysis_id")))
-            for sel in plan["review_document"]["selections"]],
-            studyset_versions={pmid: vid for pmid, vid in sorted(review_version.items()) if vid}),
-    }
-    project = {"provenance": provenance, "neurostore_studyset_id": link["studyset_id"],
-               "neurostore_annotation_id": link["annotation_id"]}
     if link.get("project_id"):
+        project = {k: sent[k] for k in UPDATE_KEYS}
         # The name, description and visibility are the user's to change on Compose after the
         # first push; only an explicit --public changes visibility here.
         if public != link.get("public"):
@@ -2023,9 +2193,7 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
                                    409)
         api.call("PUT", "compose", f"projects/{link['project_id']}", project)
     else:
-        project.update(name=plan["name"], description=plan["description"], type="CBMA", public=public,
-                       tags=["Synthesizer"])
-        link["project_id"] = api.call("POST", "compose", "projects", project)["id"]
+        link["project_id"] = api.call("POST", "compose", "projects", sent)["id"]
     link.update(public=public, url=f"{env['web']}/projects/{link['project_id']}/meta-analyses")
     save()
     # The project now holds this push: pushed.json is its record until another push replaces it.
@@ -2038,10 +2206,9 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
 
     metas = link.setdefault("meta_analyses", {})
     specs_kept = []
-    for m in plan["meta_analyses"]:
+    for m, body in zip(plan["meta_analyses"], doc["compose"]["meta_analyses"]):
         entry = metas.setdefault(m["name"], {})
-        spec = {"type": "CBMA", "estimator": m["estimator"], "corrector": m["corrector"], "filter": m["name"],
-                "conditions": [True], "weights": [1]}
+        spec = body["specification"]
         if not entry.get("specification_id"):
             entry["specification_id"] = api.call("POST", "compose", "specifications", spec)["id"]
             entry.update(specification=sha(spec), sent=spec)
@@ -2064,10 +2231,8 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
             snap = api.call("POST", "compose", "snapshot-studysets", {"neurostore_id": link["studyset_id"]})
             api.call("POST", "compose", "snapshot-annotations", {"neurostore_id": link["annotation_id"],
                                                                  "snapshot_studyset_id": snap["id"]})
-            entry["meta_analysis_id"] = api.call("POST", "compose", "meta-analyses", {
-                "name": m["name"], "description": m["description"], "specification": entry["specification_id"],
-                "project": link["project_id"], "tags": ["Synthesizer"],
-                "provenance": {"origin": {"schema": ORIGIN_SCHEMA, "source": "synthesizer"}}})["id"]
+            entry["meta_analysis_id"] = api.call("POST", "compose", "meta-analyses", dict(
+                body, specification=entry["specification_id"], project=link["project_id"]))["id"]
             save()
         log(f"meta-analysis {m['name']}: {entry['meta_analysis_id']}")
         if maps and m["fitted"]:
@@ -2102,15 +2267,16 @@ def push(review: Path, api: Api, public: Optional[bool] = None, maps: Optional[b
         edits = dict(summarize_edits(kept, learned), specifications_kept=specs_kept)
     gone = sorted(set(metas) - set(names))
     link.setdefault("pushes", []).append({"at": now(), "push_id": push_id,
-                                          "protocol_version": origin["protocol"]["version"],
-                                          "maps": "uploaded" if maps else "held"})
+                                          "protocol_version": origin["protocol"]["version"], "maps": origin["maps"]})
     save()
+    doc["local"]["compose"] = _link_ids(link)          # the ids this push made
+    write_json(project_document_path(review), doc)
     return {"pushed": True, "url": link["url"], "project_id": link["project_id"], "public": public,
             "studyset_id": link["studyset_id"], "annotation_id": link["annotation_id"],
             "studies": {"linked": sum(s["mode"] == "link" for s in resolved),
                         "own_version": sum(s["mode"] == "own" for s in resolved)},
             "meta_analyses": {n: metas[n]["meta_analysis_id"] for n in names},
-            "maps": "uploaded" if maps else "held",
+            "maps": origin["maps"], "project_document": str(project_document_path(review)),
             "no_longer_in_the_protocol": gone, "writes": api.n_writes,
             "compose_edits": edits}
 

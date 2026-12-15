@@ -38,14 +38,18 @@ REVIEW/
     criteria.json             all numbered criteria
     prisma.json               PRISMA counts and full protocol history
     nimads/                   studyset.json and annotation.json
-    meta/<meta-analysis>/            NiMARE NIfTI maps and summary.json
-    report.html               self-contained interactive NiiVue results page
+    compose/project.json      the review as a Neurosynth Compose project; what a push sends
+    meta/<meta-analysis>/            NiMARE NIfTI maps and summary.json (when run on your computer)
+    report.html               self-contained interactive NiiVue results page (when run on your computer)
     parse_report.{json,md}    side-by-side NeuroStore parse report (optional)
   compose/
     link.json                 the Neurosynth Compose project this review was pushed to (optional)
     pushed.json               what the last push wrote, and the review's own decision for each item
     edits.json                the fixes made on Compose that stand, with who and when
+    remote.json               the project as Compose held it at the last pull, in the shape of results/compose/project.json
 ```
+
+`results/compose/project.json` is a standard export, like `results/nimads/`: rebuilt from the review whenever it is exported, and it travels with a copied folder. It has two parts. `compose` holds the project in the fields Compose accepts: its curation, the studyset and annotation (with their NeuroStore ids once pushed), and each meta-analysis with its specification. `local` holds what stays on your computer: ids, each study's NeuroStore version, and which maps were made here. `compose/` is different: it ties this folder to one particular project on Compose.
 
 ## What you may touch
 

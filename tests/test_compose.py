@@ -6,6 +6,7 @@ import importlib.util
 import json
 import shutil
 import stat
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -442,7 +443,8 @@ def test_maps_leave_only_when_asked_and_only_once_per_version(platform, api, fin
 def test_a_public_push_uploads_maps_and_says_so_in_the_plan(platform, api, finished):
     plan = compose.describe(compose.build_plan(finished), {}, public=True, maps=True)
     assert plan["project"]["visibility"] == "public"
-    assert [m["maps"] for m in plan["meta_analyses"]] == ["uploaded to NeuroVault, public", "none fitted"]
+    assert [m["maps"] for m in plan["meta_analyses"]] == ["uploaded to NeuroVault, public",
+                                                          "none: not run here (Compose can run it)"]
     out = compose.push(finished, api, public=True, log=lambda m: None)
     assert out["public"] and out["maps"] == "uploaded" and platform.last("POST", "compose", "projects")["public"] is True
 
@@ -471,6 +473,7 @@ def test_the_dry_run_sends_nothing(platform, finished, capsys):
     assert plan["dry_run"] and plan["studies"] == {"in_studyset": 2, "linked_to_neurostore": 1, "as_your_own_version": 1,
                                                    "own_version_pmids": [P1]}
     assert platform.calls == [] and not compose.link_path(finished).exists()
+    assert not compose.project_document_path(finished).exists()
 
 
 # --------------------------------------------------------------------------- #
@@ -1051,3 +1054,184 @@ def test_the_dry_run_of_a_pushed_review_previews_what_compose_keeps_with_reads_o
     api.tokens.path.unlink()                               # signed out: the plan, and why Compose was not read
     assert compose.main(["push", str(finished), "--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out)["compose_edits"]["read"] is False
+
+
+# --------------------------------------------------------------------------- #
+# The end of a review: the meta-analyses here, the push without them, or neither;
+# and the project document, which is what a push sends
+# --------------------------------------------------------------------------- #
+
+run_meta = load("run_meta", ROOT / "skills/cbma-nimare/scripts/run_meta.py")
+LEDGER = ROOT / "skills/cbma-review/scripts/ledger.py"
+
+
+def registered(review):
+    """The fixture's decisions name protocol v001: register it as it stood before they were made."""
+    aside = review.parent / "decisions-aside"
+    (review / "decisions").rename(aside)
+    compose.ledger.cmd_register(compose.ledger.Review(review), "test")
+    aside.rename(review / "decisions")
+    return review
+
+
+def board_of(doc):
+    columns = doc["compose"]["project"]["provenance"]["curationMetadata"]["columns"]
+    return {s["pmid"]: (c["name"], s.get("exclusionTag")) for c in columns for s in c["stubStudies"]}
+
+
+def test_neither_path_the_export_alone_writes_the_review_as_a_compose_project(platform, review):
+    """Neither the meta-analyses nor the push for now: `ledger.py export` writes the project
+    document beside the NiMADS files, and nothing leaves the machine."""
+    registered(review)
+    done = subprocess.run([sys.executable, str(LEDGER), "export", str(review)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    written = json.loads(done.stdout)["compose_project"]
+    assert written == {"written": str(compose.project_document_path(review.resolve())), "maps": "not run"}
+
+    doc = json.loads(compose.project_document_path(review).read_text())
+    assert doc["schema"] == 1 and set(doc) == {"schema", "about", "compose", "local"}
+    project = doc["compose"]["project"]
+    # The fields and shapes Compose accepts, as a push creates the project.
+    assert list(project) == list(compose.PROJECT_KEYS)
+    assert project["type"] == "CBMA" and project["public"] is False and project["tags"] == ["Synthesizer"]
+    assert project["neurostore_studyset_id"] is None and project["neurostore_annotation_id"] is None
+    provenance = project["provenance"]
+    assert list(provenance) == ["type", "curationMetadata", "extractionMetadata", "metaAnalysisMetadata", "origin",
+                                "managed", "synthesizerReview"]
+    assert provenance["curationMetadata"]["prismaConfig"]["isPrisma"] is True
+    assert provenance["origin"]["maps"] == "not run" and "pushed_at" not in provenance["origin"]
+    assert provenance["managed"]["keeps"] == "edits" and provenance["synthesizerReview"]["selections"]
+    # Both studies were extracted by judges: their study versions are made by the first push.
+    assert provenance["extractionMetadata"]["studyStatusList"] == []
+    assert [s["version"] for s in doc["local"]["studies"]] == [compose.NEW_VERSION] * 2
+    assert provenance["synthesizerReview"]["studyset_versions"] == {P0: compose.NEW_VERSION, P1: compose.NEW_VERSION}
+    assert doc["compose"]["meta_analyses"][0] == {
+        "name": "food", "description": "", "tags": ["Synthesizer"],
+        "provenance": {"origin": {"schema": 2, "source": "synthesizer"}},
+        "specification": {"type": "CBMA", "estimator": {"type": "MKDADensity", "args": {}},
+                          "corrector": {"type": "FDRCorrector", "args": {}}, "filter": "food",
+                          "conditions": [True], "weights": [1]}}
+    assert doc["local"]["meta_analyses"]["food"]["run"] is False and doc["local"]["meta_analyses"]["food"]["maps"] == []
+    assert doc["local"]["nimads"]["studyset"] == "results/nimads/studyset.json"
+    assert not (review / "compose").exists() and platform.calls == []
+
+    # An export that cannot write the document removes the earlier one, which no longer matches.
+    (review / "results" / "nimads" / "studyset.json").unlink()
+    assert compose.ledger.write_compose_project(review)["written"] is False
+    assert not compose.project_document_path(review).exists()
+
+
+def test_meta_analyses_here_the_document_follows_the_maps_and_a_push_holds_them(platform, api, review):
+    """The meta-analyses run here: run_meta.py brings the document up to date with what it
+    fitted and skipped; a push afterwards holds the maps unless asked."""
+    led = compose.ledger
+    registered(review)
+    led.cmd_export(led.Review(review), False, False)
+    food, drug = review / "results" / "meta" / "food", review / "results" / "meta" / "drug"
+    food.mkdir(parents=True)
+    drug.mkdir(parents=True)
+    (food / "z_corr-FDR_method-indep.nii.gz").write_bytes(b"map")
+    (food / "summary.json").write_text(json.dumps({"estimator": "mkdadensity", "corrector": "fdr", "studies": 12}))
+    (drug / "summary.json").write_text(json.dumps({"estimator": "mkdadensity", "corrector": "fdr", "studies": 1,
+                                                   "skipped": "only 1 studies (< --min-studies 10)"}))
+
+    assert run_meta.refresh_compose_project(review)["maps"] == "held"
+    doc = json.loads(compose.project_document_path(review).read_text())
+    assert doc["local"]["meta_analyses"]["food"]["maps"] == ["results/meta/food/z_corr-FDR_method-indep.nii.gz"]
+    assert doc["local"]["meta_analyses"]["drug"]["skipped"].startswith("only 1 studies")
+    plan = compose.describe(compose.build_plan(review), {}, public=False, maps=False)
+    assert [m["maps"] for m in plan["meta_analyses"]] == ["held back", "none: skipped here, only 1 studies "
+                                                                       "(< --min-studies 10)"]
+
+    out = compose.push(review, api, log=lambda m: None)
+    assert out["maps"] == "held" and not platform.uploads
+    assert compose.push(review, api, maps=True, log=lambda m: None)["maps"] == "uploaded"
+    assert len(platform.uploads) == 1                      # food only: drug has no map
+
+
+def test_the_push_without_maps_sets_the_meta_analyses_up_on_compose(platform, api, finished, capsys):
+    """Pushed for Compose to run: no map was fitted here, and the push says so."""
+    shutil.rmtree(finished / "results" / "meta")
+    plan = compose.describe(compose.build_plan(finished), {}, public=False, maps=False)
+    assert plan["maps"] == "not run"
+    assert [m["maps"] for m in plan["meta_analyses"]] == ["none: not run here (Compose can run it)"] * 2
+
+    out = compose.push(finished, api, maps=True, log=lambda m: None)     # asked, but there are none
+    assert out["pushed"] and out["maps"] == "not run"
+    assert platform.last("POST", "compose", "projects")["provenance"]["origin"]["maps"] == "not run"
+    # Each meta-analysis is on Compose, ready to run, with the review's method (review.yaml `meta`).
+    specs = [b[3] for b in platform.bodies if b[:3] == ("POST", "compose", "specifications")]
+    assert [(s["filter"], s["estimator"]["type"], s["corrector"]["type"]) for s in specs] == [
+        ("food", "MKDADensity", "FDRCorrector"), ("drug", "MKDADensity", "FDRCorrector")]
+    assert len(platform.made("POST", "compose", "meta-analyses")) == 2
+    assert not platform.made("POST", "compose", "meta-analysis-results") and not platform.uploads
+    assert json.loads(compose.link_path(finished).read_text())["pushes"][-1]["maps"] == "not run"
+
+    assert compose.main(["status", str(finished)]) == 0
+    assert json.loads(capsys.readouterr().out)["plan"]["maps"] == "not run"
+
+
+def test_what_a_push_sends_is_the_project_document_in_the_review_folder(platform, api, finished):
+    out = compose.push(finished, api, log=lambda m: None)
+    path = compose.project_document_path(finished)
+    doc = json.loads(path.read_text())
+    link = json.loads(compose.link_path(finished).read_text())
+    assert out["project_document"] == str(path)
+
+    # The first push creates the project, its specifications and meta-analyses from the document.
+    assert platform.last("POST", "compose", "projects") == doc["compose"]["project"]
+    specs = [b[3] for b in platform.bodies if b[:3] == ("POST", "compose", "specifications")]
+    assert specs == [m["specification"] for m in doc["compose"]["meta_analyses"]]
+    metas = [b[3] for b in platform.bodies if b[:3] == ("POST", "compose", "meta-analyses")]
+    assert metas == [dict(m, specification=link["meta_analyses"][m["name"]]["specification_id"],
+                          project=link["project_id"]) for m in doc["compose"]["meta_analyses"]]
+    # The document names what the push made; its local part never leaves the machine.
+    provenance = doc["compose"]["project"]["provenance"]
+    assert provenance["origin"]["push_id"] == link["pushes"][-1]["push_id"] and provenance["origin"]["maps"] == "held"
+    assert provenance["extractionMetadata"]["studysetId"] == link["studyset_id"] == doc["local"]["compose"]["studyset"]
+    assert doc["local"]["compose"]["project"] == link["project_id"]
+    assert doc["local"]["compose"]["meta_analyses"]["food"]["meta_analysis"] == link["meta_analyses"]["food"]["meta_analysis_id"]
+    assert not any(isinstance(b[3], dict) and "local" in b[3] for b in platform.bodies)
+
+    # An update sends the document's provenance and NeuroStore ids, with a person's edits laid over it.
+    person = Person(platform, finished)
+    person.move(P0, "Screening", FOOD_TAG)
+    compose.push(finished, api, log=lambda m: None)
+    doc = json.loads(path.read_text())
+    put = platform.last("PUT", "compose", "projects")
+    assert set(put) == set(compose.UPDATE_KEYS)
+    assert {k: put[k] for k in ("neurostore_studyset_id", "neurostore_annotation_id")} == \
+        {k: doc["compose"]["project"][k] for k in ("neurostore_studyset_id", "neurostore_annotation_id")}
+    assert {k: v for k, v in put["provenance"].items() if k != "curationMetadata"} == \
+        {k: v for k, v in doc["compose"]["project"]["provenance"].items() if k != "curationMetadata"}
+    assert board_of(doc)[P0] == ("Included", None)          # the review's decision, in the document,
+    assert pushed_board(platform)[P0] == ("Screening", FOOD_TAG)   # and the person's, on Compose
+
+
+def test_pull_writes_the_project_as_compose_holds_it_beside_the_reviews(platform, api, finished):
+    compose.push(finished, api, log=lambda m: None)
+    person = Person(platform, finished)
+    person.move(P0, "Screening", FOOD_TAG)
+    person.project["name"] = "Food cues, checked"
+    spec = platform.records[person.link["meta_analyses"]["food"]["specification_id"]]
+    spec["corrector"] = {"type": "FDRCorrector", "args": {}}
+    sent = len([c for c in platform.calls if c[0] != "GET"])
+
+    out = compose.cmd_pull(finished, api)
+    assert len([c for c in platform.calls if c[0] != "GET"]) == sent
+    remote = json.loads(compose.remote_path(finished).read_text())
+    local = json.loads(compose.project_document_path(finished).read_text())
+    assert out["remote"] == str(compose.remote_path(finished))
+
+    # The same shape as the review's own document, so the two compare like with like.
+    assert set(remote) == set(local)
+    assert set(remote["compose"]["project"]) == set(local["compose"]["project"])
+    assert set(remote["compose"]["project"]["provenance"]) == set(local["compose"]["project"]["provenance"])
+    assert [set(m) for m in remote["compose"]["meta_analyses"]] == [set(m) for m in local["compose"]["meta_analyses"]]
+    assert [m["name"] for m in remote["compose"]["meta_analyses"]] == ["food", "drug"]
+    # What a person changed on Compose shows in Compose's; the review's stays as the review made it.
+    assert remote["compose"]["project"]["name"] == "Food cues, checked" != local["compose"]["project"]["name"]
+    assert board_of(remote)[P0] == ("Screening", FOOD_TAG) and board_of(local)[P0] == ("Included", None)
+    assert remote["compose"]["meta_analyses"][0]["specification"]["corrector"]["type"] == "FDRCorrector"
+    assert local["compose"]["meta_analyses"][0]["specification"]["corrector"]["type"] == "FWECorrector"
+    assert remote["local"]["compose"]["project"] == person.link["project_id"] and remote["local"]["read_at"]
