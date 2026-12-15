@@ -54,6 +54,6 @@ Based on your review page feedback, the agent proposes wording edits for any cri
 
 When the entire review finishes, the agent offers to open the review page again. You don't have to read hundreds of papers one by one—focus on the high-signal views first:
 
-- **Report → Convergence maps & Study selection:** inspect the maps right at the top (overlay multiple meta-analyses if helpful), then scan the **Study selection** funnel. Every exclusion criterion shows how many papers it removed, and clicking any criterion drills straight into those studies.
+- **Report → Convergence maps & Study selection:** inspect the maps right at the top when the meta-analyses ran on your computer (overlay multiple meta-analyses if helpful), then scan the **Study selection** funnel. Every exclusion criterion shows how many papers it removed, and clicking any criterion drills straight into those studies.
 - **Report → "Worth a look":** surfaces only the automated checks that actually triggered, such as studies likely lost because full text or records were missing, one paper contributing an outsized share of a meta-analysis's analyses, or brain clusters driven by three or fewer studies.
 - **One meta-analysis at a time** (from the Report's maps): lets you scan the exact contrast names pooled into each meta-analysis.

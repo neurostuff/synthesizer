@@ -154,14 +154,14 @@ Once the pilot looks good, tell the agent to run the remaining stages automatica
 Run the rest of the review end to end
 ```
 
-The agent works through screening, retrieval, analysis selection, and map generation, pausing only if a stage audit flags a problem.
+The agent works through screening, retrieval and analysis selection, pausing only if a stage audit flags a problem. Then it asks how you'd like the meta-analyses run: on your computer now, on Neurosynth Compose (where you can also check and override the judges' decisions), or later.
 
 !!! note "Subscription usage limits"
     Larger reviews may quickly exhaust your token quota, especially on a lower-tier subscription. All progress is saved inside the review folder—if you hit a limit mid-run or close your session, the runner stops cleanly without losing work. Just reopen your agent and ask it to continue once your quota resets (this emotion regulation review paused once and picked right back up). Note that NeuroStore record reviews require fewer tokens.
 
 ## 7. Explore your brain maps
 
-When the run finishes, the agent opens the completed **review page** in your browser, putting your interactive brain maps, peak region tables, and study-selection breakdown together in one place. Click any stage or exclusion reason to inspect those studies, or export a standalone HTML report; raw statistical maps (`.nii.gz`) and study tables are also saved in `emotion_regulation/results/`.
+In this walkthrough the user ran the meta-analyses on their computer. When the maps are done, the agent opens the completed **review page** in your browser, putting your interactive brain maps, peak region tables, and study-selection breakdown together in one place. Click any stage or exclusion reason to inspect those studies, or export a standalone HTML report; raw statistical maps (`.nii.gz`) and study tables are also saved in `emotion_regulation/results/`.
 
 ![The review page's Report tab for a complete run](assets/review-page-overview.png)
 

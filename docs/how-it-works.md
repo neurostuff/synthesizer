@@ -79,9 +79,9 @@ Every review moves through the same seven-stage pipeline, alternating between de
       <div>
         <div class="syn-flow-head">
           <span class="syn-flow-title">Meta-analysis</span>
-          <span class="syn-flow-role">Script</span>
+          <span class="syn-flow-role">Your choice</span>
         </div>
-        <div class="syn-flow-desc">Fits one consensus brain map per meta-analysis and builds the standalone interactive report.</div>
+        <div class="syn-flow-desc">Fits one consensus brain map per meta-analysis on your computer and builds the standalone interactive report; or puts the review on Neurosynth Compose, where you check the judges' decisions and run the meta-analyses in the cloud; or waits until you decide.</div>
       </div>
     </li>
   </ol>
@@ -117,10 +117,10 @@ Your question, search query, eligibility criteria, sources, and meta-analyses ar
 
 ## What you get
 
-When a review finishes, Synthesizer opens an interactive **review page** in your browser where you can explore the consensus brain maps, drill into any screening stage or exclusion criterion, inspect every individual decision alongside its evidence quotes, and export a standalone report anytime.
+When a review finishes, Synthesizer exports it and asks whether to run the meta-analyses on your computer, put the review on [Neurosynth Compose](guide/results.md#your-project-on-neurosynth-compose), or neither for now. Its interactive **review page** opens in your browser either way: drill into any screening stage or exclusion criterion, inspect every individual decision alongside its evidence quotes, explore the consensus brain maps when they were made on your computer, and export a standalone report anytime.
 
 Everything is also saved cleanly inside your review folder:
 
 - **Shareable HTML report (`results/report.html`):** a self-contained interactive report with the multi-map brain viewer, peak cluster and study tables, study-selection breakdown, and complete protocol and amendment history.
-- **Brain maps and standard data (`results/`):** statistical brain maps (`.nii.gz`) and cluster summaries for each meta-analysis, a standard NiMADS studyset and annotation, and PRISMA counts.
+- **Brain maps and standard data (`results/`):** statistical brain maps (`.nii.gz`) and cluster summaries for each meta-analysis (when run on your computer), a standard NiMADS studyset and annotation, the review as a Neurosynth Compose project (`results/compose/project.json`), and PRISMA counts.
 - **Full audit trail:** every individual decision, protocol version, and judge output is archived on disk (see [The review folder](reference/review-folder.md) for the complete directory map).

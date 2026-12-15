@@ -6,7 +6,9 @@ Once you're happy with the pilot, tell your agent to finish the rest of the revi
 
 > Run the rest of the review end to end.
 
-It then walks through every remaining stage in order without pausing between them: abstract screening, retrieval, full-text screening, coordinate extraction or import, analysis selection, and meta-analysis. It stops early only if a stage audit flags a problem for you or if a script hits an error.
+It then walks through every remaining stage in order without pausing between them: abstract screening, retrieval, full-text screening, coordinate extraction or import, and analysis selection. It stops early only if a stage audit flags a problem for you or if a script hits an error.
+
+When selection is done, it exports the review and asks one question: run the meta-analyses on your computer now, put the review on Neurosynth Compose without maps (to check the judges' decisions there and run the meta-analyses in the cloud), or neither for now. See [Results](results.md).
 
 ## How a stage runs
 
@@ -37,4 +39,4 @@ The agent checks where things stand and picks up from the next pending item. Exi
 
 If a stage audit flags a problem, the agent pauses and asks you to decide one question at a time—most commonly when a criterion looks ambiguous (calling for a protocol amendment), a paper's analyses look misparsed (see [Reparsing](neurostore.md#reparsing-a-study-from-its-article)), or an item still fails after automatic retries. Failed items are never silently excluded; they stay pending until resolved (see [Troubleshooting](../reference/troubleshooting.md#exit-codes)).
 
-Once the run completes, head to [Results](results.md) to explore your consensus brain maps and audit the final report on the review page.
+Once the run completes, head to [Results](results.md) for what each choice gives you: your consensus brain maps, your project on Neurosynth Compose, and the review page for auditing the decisions.

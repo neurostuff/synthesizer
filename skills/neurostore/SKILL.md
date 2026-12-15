@@ -251,8 +251,13 @@ which snapshot a review used.
 `compose.py` puts a finished review in the user's Neurosynth Compose account as an
 ordinary, private project: a studyset linking the NeuroStore studies the review read, an
 annotation with a column per meta-analysis, every screened record in the project's PRISMA
-curation, and a specification per meta-analysis. `references/compose-push.md` says exactly
-what goes where.
+curation, and a specification and meta-analysis per meta-analysis, ready to run on
+Compose. `references/compose-push.md` says exactly what goes where.
+
+What it sends is the review's project document, `REVIEW/results/compose/project.json`:
+the review as Compose models a project, which `ledger.py export` writes beside the NiMADS
+files and each push writes again with the ids it made. Its `compose` part is what Compose
+receives; its `local` part stays on this machine.
 
 ```bash
 PYTHON SKILLS/neurostore/scripts/compose.py status REVIEW            # ready? signed in? pushed already?
@@ -263,18 +268,26 @@ PYTHON SKILLS/neurostore/scripts/compose.py push REVIEW
 PYTHON SKILLS/neurostore/scripts/compose.py pull REVIEW              # reads the fixes made on Compose; sends nothing
 ```
 
-**When.** After the maps are fitted and the results page is shown (`cbma-nimare`). It is
-the default for a review that reads NeuroStore's records (`status` reports `default:
-true`): offer it without being asked. For other reviews, push when the user asks.
+**When.** At the end of a review, once it is exported: `cbma-review` step 7 asks the user
+whether to run the meta-analyses here, put the review on Compose without maps (the
+recommended choice in a review that reads NeuroStore's records, where `status` reports
+`default: true`), or neither for now. After maps made here, offer it once in such a
+review, without being asked (`cbma-review`, "Finishing"). For other reviews, push when the
+user chooses it or asks. A review whose meta-analyses were not run here pushes without
+maps: the push reports `maps: "not run"`, and the meta-analyses are on Compose for the
+user to run there.
 
 **Steps:**
 1. **`status REVIEW`.** If `declined` is true, don't offer again unless the user asks. If
    `ready` is false, say why (`why`) and stop.
 2. **Say what will be sent, then ask once.** From `status`'s `plan`: the project's name,
-   that it is private, the number of records and studies, the meta-analyses, and that the
-   maps stay on this machine. If `as_your_own_version` is above zero, say that those
-   studies are added to NeuroStore as the user's own versions, and why. Offer: push,
-   not now, or never for this review (`compose.py decline REVIEW`).
+   that it is private, the number of records and studies, the meta-analyses, and what
+   happens to the maps: they stay on this machine (`plan.maps` is `held`), or none were
+   made here and the meta-analyses can be run on Compose (`not run`). If
+   `as_your_own_version` is above zero, say that those studies are added to NeuroStore as
+   the user's own versions, and why. Offer: push, not now, or never for this review
+   (`compose.py decline REVIEW`). When the user has just chosen Compose at the end of the
+   review (`cbma-review` step 7), say this in one line and go on: don't ask again.
 3. **Sign in, if `signed_in` is false.** Run `login --start`, give the user the link from
    `open` and the code from `code`, and tell them to sign in to Neurosynth Compose there
    and approve. Then run `login --finish`. Exit 3 with `waiting` means they have not
@@ -290,11 +303,12 @@ true`): offer it without being asked. For other reviews, push when the user asks
    review's changed decisions (`the_reviews_changes`) land and which a person's edit holds,
    and ask before pushing. A user who fixed things on Compose and wants only the criteria
    they applied needs no push: `pull REVIEW`, then propose criteria edits (below).
-5. **`push REVIEW`.** Give the user `url`. Report `studies.own_version` if it is above
-   zero and `no_longer_in_the_protocol` if it is not empty. If `compose_edits` kept any
-   edits or specifications, say how many, of what kind, and that they stand over the
-   review's decisions; name any `board_and_studyset_differ`, which the user syncs on
-   Compose ("Fix this issue").
+5. **`push REVIEW`.** Give the user `url`, and, when `maps` is `not run`, that the
+   meta-analyses are on the project's page, ready to run on Compose. Report
+   `studies.own_version` if it is above zero and `no_longer_in_the_protocol` if it is not
+   empty. If `compose_edits` kept any edits or specifications, say how many, of what kind,
+   and that they stand over the review's decisions; name any `board_and_studyset_differ`,
+   which the user syncs on Compose ("Fix this issue").
 
 **Maps and visibility are the user's decision.**
 - The project is private and the maps are held back unless the user says otherwise.
@@ -310,8 +324,8 @@ meanwhile: say what it says was and wasn't written, and push again. Exit 3 is a 
 expired: sign in again. Don't delete `REVIEW/compose/link.json` to "start clean": the
 next push would make a second project.
 
-**After an amendment,** export and fit the maps again, then push: the same project is
-updated.
+**After an amendment,** export (and fit the maps again, if they were made here), then
+push: the same project is updated.
 
 **Fixes made on Compose.** A person can move a record, tick or untick an analysis, or
 swap a study's version on Compose. Every push keeps those fixes (`references/compose-push.md`,
@@ -320,7 +334,9 @@ verdicts in `REVIEW/pilot/feedback.jsonl` (`via: compose`); edits an agent recor
 are kept but never learned from. When the user wants the
 criteria tuned from what they fixed on Compose, run `pull REVIEW`, then `pilot.py summary
 REVIEW`, and propose criteria edits from the disagreements as after a pilot
-(cbma-review, steps 4 and 5).
+(cbma-review, steps 4 and 5). `pull` also writes the project as Compose holds it to
+`REVIEW/compose/remote.json`, in the shape of `results/compose/project.json`, so the two
+can be compared field by field.
 
 **Another deployment.** `--env staging` (before the subcommand) or
 `SYNTHESIZER_COMPOSE_ENV=staging` targets the staging platform; it has its own sign-in.
