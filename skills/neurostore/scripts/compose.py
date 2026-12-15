@@ -65,7 +65,7 @@ ORIGIN_SCHEMA = 2
 MANAGED_PARTS = ["curation", "studyset", "annotation"]
 
 # The agent running this script, from a variable its harness sets for the commands it runs.
-# NeuroStore records it as declared, never verified (neurostore ADR 0024). Claude Code's
+# NeuroStore records it as declared, never verified (neurostore ADR 0025). Claude Code's
 # CLAUDECODE is documented; the others are what those harnesses set as of 2026-12 and may
 # change. SYNTHESIZER_AGENT overrides them all (name or name/version).
 AGENT_ENV = [("CLAUDECODE", "claude-code"), ("CODEX_SANDBOX", "codex"),
@@ -475,7 +475,7 @@ def running_agent(environ=None) -> Optional[str]:
 
 
 def declared_headers(origin: dict, push_id: str, environ=None) -> Dict[str, str]:
-    """What a push says about itself to NeuroStore and Compose (neurostore ADR 0024)."""
+    """What a push says about itself to NeuroStore and Compose (neurostore ADR 0025)."""
     try:
         version = json.loads((HERE.parents[2] / "plugin.json").read_text()).get("version")
     except (OSError, ValueError):

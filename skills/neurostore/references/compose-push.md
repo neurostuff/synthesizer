@@ -121,7 +121,7 @@ are what a person's review of a decision on Compose would attach to.
 ## Who pushed
 
 Every request of a push carries three headers. NeuroStore and Compose record them beside
-each write as what the client declared; they never verify them (neurostore ADR 0024):
+each write as what the client declared; they never verify them (neurostore ADR 0025):
 
 - `Neurostore-Tool: synthesizer/<version>; commit=<the commit that registered the protocol>`
 - `Neurostore-Agent: <harness>`, from a variable the harness sets: `CLAUDECODE` (Claude
